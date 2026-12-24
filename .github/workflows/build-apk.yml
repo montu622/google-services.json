@@ -28,7 +28,20 @@ jobs:
             echo "::error::Missing app/google-services.json! Go to Settings > Secrets and variables > Actions > New repository secret, name it GOOGLE_SERVICES_JSON, and paste the contents of app/google-services.json from AI Studio (or upload app/google-services.json into the app folder)."
             exit 1
           fi
-          python3 -c 'import json; d=json.load(open("app/google-services.json")); assert isinstance(d, dict) and "project_info" in d and "client" in d, "Invalid google-services.json structure"; print("Firebase config JSON verified.")'
+          python3 - << 'EOF'
+          import json, sys
+          d = json.load(open("app/google-services.json"))
+          assert isinstance(d, dict) and "project_info" in d and "client" in d, "Invalid google-services.json structure"
+          pkgs = [
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for c in d.get("client", [])
+          ]
+          expected = "com.aistudio.mashfionline.bdkmrz"
+          if expected not in pkgs:
+              print(f"::error::Package name mismatch in GOOGLE_SERVICES_JSON! Found: {pkgs}, expected: {expected}. Please copy app/google-services.json from AI Studio.")
+              sys.exit(1)
+          print(f"Firebase config JSON verified for {expected}.")
+          EOF
 
       - name: Check project files
         run: |
@@ -98,7 +111,21 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          if ! gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log; then
+            echo "### Build Error Details" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            ERR_BLOCK=$(grep -E "FAILURE:|What went wrong:|Execution failed|No matching client|Could not resolve|Could not find|Unresolved reference|^e: |Caused by:" /tmp/build.log | head -n 30 | sed 's/AIza[0-9A-Za-z_-]*/[REDACTED]/g' || true)
+            if [ -z "$ERR_BLOCK" ]; then
+              ERR_BLOCK=$(tail -n 30 /tmp/build.log | sed 's/AIza[0-9A-Za-z_-]*/[REDACTED]/g' || true)
+            fi
+            printf '%s\n' "$ERR_BLOCK" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            ERR_LINE=$(printf '%s\n' "$ERR_BLOCK" | head -n 6 | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')
+            echo "::error::Gradle failed: $ERR_LINE"
+            exit 1
+          fi
 
       - name: Prepare MashfiOnline.apk
         run: |
