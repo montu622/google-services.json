@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bd_green_primary">#FF006A4E</color>
+    <color name="bd_green_dark">#FF004734</color>
+    <color name="bd_green_light">#FFE3F3ED</color>
+    <color name="bd_red_primary">#FFF42A41</color>
+    <color name="bd_red_dark">#FFC4162C</color>
+    <color name="bd_red_light">#FFFFE8EB</color>
+    <color name="surface_cream">#FFF7FAF8</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

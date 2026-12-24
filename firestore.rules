@@ -1,0 +1,288 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwnerEmail() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             'email' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'montu622@gmail.com';
+    }
+
+    function isAdmin() {
+      return isOwnerEmail() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isActiveOperator() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/operator_sessions/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/operator_sessions/$(request.auth.uid)).data.active == true;
+    }
+
+    function isStaff() {
+      return isAdmin() || isActiveOperator();
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidAdminRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAdminConfig(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.adminUsername is string && data.adminUsername.size() >= 3 && data.adminUsername.size() <= 40 &&
+             data.passwordSalt is string && data.passwordSalt.size() >= 16 && data.passwordSalt.size() <= 128 &&
+             data.passwordHash is string && data.passwordHash.size() == 64 &&
+             (!('portalUrl' in data) || (data.portalUrl is string && data.portalUrl.size() <= 200)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOperator(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.operatorCode is string && data.operatorCode.size() >= 3 && data.operatorCode.size() <= 24 &&
+             data.operatorCode.matches('^[A-Z0-9_\\-]+$') &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+             data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+             data.area is string && data.area.size() >= 1 && data.area.size() <= 100 &&
+             data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 50 &&
+             data.passwordSalt is string && data.passwordSalt.size() >= 16 && data.passwordSalt.size() <= 128 &&
+             data.passwordHash is string && data.passwordHash.size() == 64 &&
+             data.active is bool &&
+             data.assignedUid is string && data.assignedUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOperatorSession(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.operatorId is string && data.operatorId.size() >= 3 && data.operatorId.size() <= 24 &&
+             data.operatorId.matches('^[A-Z0-9_\\-]+$') &&
+             data.operatorName is string && data.operatorName.size() >= 2 && data.operatorName.size() <= 80 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.operatorCode is string && data.operatorCode.size() >= 2 && data.operatorCode.size() <= 24 &&
+             data.operatorName is string && data.operatorName.size() >= 2 && data.operatorName.size() <= 80 &&
+             data.txType in ['INCOME', 'EXPENSE', 'DUE'] &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             (!('customerId' in data) || (data.customerId is string && data.customerId.size() <= 40)) &&
+             (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 80)) &&
+             data.amount is int && data.amount > 0 && data.amount <= 10000000 &&
+             data.monthLabel is string && data.monthLabel.size() >= 2 && data.monthLabel.size() <= 40 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidComplaint(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.customerId is string && data.customerId.size() >= 2 && data.customerId.size() <= 40 &&
+             data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80 &&
+             data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+             data.area is string && data.area.size() >= 2 && data.area.size() <= 120 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.description is string && data.description.size() >= 4 && data.description.size() <= 500 &&
+             data.status in ['PENDING', 'IN_PROGRESS', 'RESOLVED'] &&
+             (!('assignedOperatorId' in data) || (data.assignedOperatorId is string && data.assignedOperatorId.size() <= 24)) &&
+             (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 400)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConnectionRequest(data) {
+      return data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+             data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+             data.area is string && data.area.size() >= 2 && data.area.size() <= 100 &&
+             data.address is string && data.address.size() >= 4 && data.address.size() <= 240 &&
+             (!('nidNumber' in data) || (data.nidNumber is string && data.nidNumber.size() <= 30)) &&
+             data.packageSpeed in ['20 Mbps', '25 Mbps', '35 Mbps'] &&
+             data.packagePrice is int && data.packagePrice >= 400 && data.packagePrice <= 560 &&
+             (
+               (data.packageSpeed == '20 Mbps' && data.packagePrice == 400) ||
+               (data.packageSpeed == '25 Mbps' && data.packagePrice == 465) ||
+               (data.packageSpeed == '35 Mbps' && data.packagePrice == 560)
+             ) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             data.status in ['PENDING', 'APPROVED', 'CONNECTED', 'REJECTED'] &&
+             (!('assignedOperatorId' in data) || (data.assignedOperatorId is string && data.assignedOperatorId.size() <= 24)) &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Admins Registry
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwnerEmail() && isValidId(uid) &&
+                       incoming().userId == uid &&
+                       incoming().keys().hasAll(['userId', 'email', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'createdAt']) &&
+                       isValidAdminRecord(incoming());
+      allow update: if false;
+      allow delete: if isOwnerEmail() && isValidId(uid);
+    }
+
+    // 2. Admin Panel Credentials & Settings
+    match /admin_config/{configId} {
+      allow get: if isAdmin() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(configId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'adminUsername', 'passwordSalt', 'passwordHash', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'adminUsername', 'passwordSalt', 'passwordHash', 'portalUrl', 'createdAt', 'updatedAt']) &&
+                       isValidAdminConfig(incoming());
+      allow update: if isAdmin() && isValidId(configId) &&
+                       isValidAdminConfig(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'adminUsername', 'passwordSalt', 'passwordHash', 'portalUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 3. Employee Operator Accounts
+    match /operators/{operatorId} {
+      // Exact doc lookup for signed-in users allows Operator ID + password hash verification; list is Admin-only
+      allow get: if isSignedIn() && isValidId(operatorId) && (isAdmin() || existing().assignedUid == '' || existing().assignedUid == request.auth.uid);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(operatorId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().operatorCode == operatorId &&
+                       incoming().keys().hasAll(['userId', 'operatorCode', 'fullName', 'phone', 'area', 'roleTitle', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'operatorCode', 'fullName', 'phone', 'area', 'roleTitle', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'createdAt', 'updatedAt']) &&
+                       isValidOperator(incoming());
+      allow update: if isSignedIn() && isValidId(operatorId) && isValidOperator(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().operatorCode == existing().operatorCode &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'area', 'roleTitle', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'updatedAt'])) ||
+                         // Employee device bind action (only if active and unassigned or already bound to caller)
+                         (existing().active == true &&
+                          (existing().assignedUid == '' || existing().assignedUid == request.auth.uid) &&
+                          incoming().assignedUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['assignedUid', 'updatedAt']))
+                       );
+      allow delete: if isAdmin() && isValidId(operatorId);
+    }
+
+    // 4. Active Operator Session Mapping (UID -> Operator ID)
+    match /operator_sessions/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(uid) && request.auth.uid == uid &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'operatorId', 'operatorName', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'operatorId', 'operatorName', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidOperatorSession(incoming()) &&
+                       exists(/databases/$(database)/documents/operators/$(incoming().operatorId)) &&
+                       get(/databases/$(database)/documents/operators/$(incoming().operatorId)).data.active == true &&
+                       get(/databases/$(database)/documents/operators/$(incoming().operatorId)).data.assignedUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(uid) && isValidOperatorSession(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['operatorId', 'operatorName', 'active', 'updatedAt'])) ||
+                         (request.auth.uid == uid &&
+                          exists(/databases/$(database)/documents/operators/$(incoming().operatorId)) &&
+                          get(/databases/$(database)/documents/operators/$(incoming().operatorId)).data.active == true &&
+                          get(/databases/$(database)/documents/operators/$(incoming().operatorId)).data.assignedUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['operatorId', 'operatorName', 'active', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+    }
+
+    // 5. Accounting Ledger Transactions
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (isAdmin() || (isActiveOperator() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isStaff() && isValidId(txId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'operatorCode', 'operatorName', 'txType', 'category', 'amount', 'monthLabel', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'operatorCode', 'operatorName', 'txType', 'category', 'customerId', 'customerName', 'amount', 'monthLabel', 'note', 'createdAt', 'updatedAt']) &&
+                       isValidTransaction(incoming());
+      allow update: if isStaff() && isValidId(txId) && isValidTransaction(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['txType', 'category', 'customerId', 'customerName', 'amount', 'monthLabel', 'note', 'operatorCode', 'operatorName', 'updatedAt'])) ||
+                         (isActiveOperator() && existing().userId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['txType', 'category', 'customerId', 'customerName', 'amount', 'monthLabel', 'note', 'updatedAt']))
+                       );
+      allow delete: if isValidId(txId) && (isAdmin() || (isActiveOperator() && existing().userId == request.auth.uid));
+    }
+
+    // 6. Customer Complaints
+    match /complaints/{complaintId} {
+      allow get: if isSignedIn() && isValidId(complaintId) && (isStaff() || existing().userId == request.auth.uid);
+      allow list: if isStaff() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(complaintId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['userId', 'customerId', 'customerName', 'phone', 'area', 'category', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'customerId', 'customerName', 'phone', 'area', 'category', 'description', 'status', 'assignedOperatorId', 'resolutionNote', 'createdAt', 'updatedAt']) &&
+                       isValidComplaint(incoming());
+      allow update: if isStaff() && isValidId(complaintId) && isValidComplaint(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().status != 'RESOLVED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedOperatorId', 'resolutionNote', 'updatedAt']))
+                       ) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedOperatorId', 'resolutionNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(complaintId);
+    }
+
+    // 7. Public New Connection Requests (write-only intake without login; reads strictly admin/staff)
+    match /connection_requests/{requestId} {
+      allow get: if isStaff() && isValidId(requestId);
+      allow list: if isStaff();
+      allow create: if isValidId(requestId) &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['fullName', 'phone', 'area', 'address', 'packageSpeed', 'packagePrice', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['fullName', 'phone', 'area', 'address', 'nidNumber', 'packageSpeed', 'packagePrice', 'note', 'status', 'assignedOperatorId', 'adminNote', 'createdAt', 'updatedAt']) &&
+                       isValidConnectionRequest(incoming());
+      allow update: if isStaff() && isValidId(requestId) && isValidConnectionRequest(incoming()) &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().status != 'CONNECTED' && existing().status != 'REJECTED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedOperatorId', 'adminNote', 'updatedAt']))
+                       ) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedOperatorId', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+  }
+}

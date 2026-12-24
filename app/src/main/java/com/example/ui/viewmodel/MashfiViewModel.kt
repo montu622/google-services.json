@@ -1,0 +1,629 @@
+package com.example.ui.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AdminConfig
+import com.example.data.ComplaintStatus
+import com.example.data.ComplaintTicket
+import com.example.data.ConnectionRequest
+import com.example.data.ConnectionStatus
+import com.example.data.DEFAULT_PORTAL_URL
+import com.example.data.InternetPackage
+import com.example.data.LedgerTransaction
+import com.example.data.MashfiRepository
+import com.example.data.OWNER_EMAIL
+import com.example.data.OperatorAccount
+import com.example.data.TxType
+import com.example.data.UserPortalRole
+import com.example.data.friendlyFirestoreMessage
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class PortalUiState(
+    val activeRole: UserPortalRole = UserPortalRole.NONE,
+    val isAdminAuthenticated: Boolean = false,
+    val isOwnerGoogleUser: Boolean = false,
+    val adminConfig: AdminConfig? = null,
+    val portalUrl: String = DEFAULT_PORTAL_URL,
+    val currentOperator: OperatorAccount? = null,
+    val activeCustomerId: String = "",
+    val activeCustomerName: String = "",
+    val activeCustomerPhone: String = "",
+    val activeCustomerArea: String = "",
+    val operators: List<OperatorAccount> = emptyList(),
+    val transactions: List<LedgerTransaction> = emptyList(),
+    val complaints: List<ComplaintTicket> = emptyList(),
+    val connectionRequests: List<ConnectionRequest> = emptyList(),
+    val isBusy: Boolean = false,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+    val dataErrorMessage: String? = null,
+) {
+    val totalIncome: Long get() = transactions.filter { it.txType == TxType.INCOME.code }.sumOf { it.amount }
+    val totalExpense: Long get() = transactions.filter { it.txType == TxType.EXPENSE.code }.sumOf { it.amount }
+    val totalDue: Long get() = transactions.filter { it.txType == TxType.DUE.code }.sumOf { it.amount }
+    val netBalance: Long get() = totalIncome - totalExpense
+    val activeOperatorCount: Int get() = operators.count { it.active }
+    val pendingComplaintCount: Int get() = complaints.count { it.status == ComplaintStatus.PENDING.code }
+    val pendingConnectionCount: Int get() = connectionRequests.count { it.status == ConnectionStatus.PENDING.code }
+}
+
+class MashfiViewModel(
+    private val repository: MashfiRepository,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(PortalUiState())
+    val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
+
+    private var operatorsJob: Job? = null
+    private var transactionsJob: Job? = null
+    private var complaintsJob: Job? = null
+    private var requestsJob: Job? = null
+
+    fun clearFeedback() {
+        _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
+    fun syncGoogleUser(user: FirebaseUser?) {
+        val isOwner = user != null &&
+            user.isEmailVerified &&
+            user.email.equals(OWNER_EMAIL, ignoreCase = true)
+        if (user == null) {
+            stopAllListeners()
+            _uiState.update {
+                it.copy(
+                    isOwnerGoogleUser = false,
+                    isAdminAuthenticated = false,
+                    currentOperator = null,
+                    activeRole = UserPortalRole.NONE,
+                    operators = emptyList(),
+                    transactions = emptyList(),
+                    complaints = emptyList(),
+                    connectionRequests = emptyList(),
+                    dataErrorMessage = null,
+                )
+            }
+        } else {
+            _uiState.update { it.copy(isOwnerGoogleUser = isOwner) }
+            if (isOwner) {
+                viewModelScope.launch {
+                    repository.ensureAdminRegistered()
+                    repository.getAdminConfig().onSuccess { cfg ->
+                        if (cfg != null) {
+                            _uiState.update {
+                                it.copy(
+                                    adminConfig = cfg,
+                                    portalUrl = cfg.portalUrl.ifBlank { DEFAULT_PORTAL_URL },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectRolePortal(role: UserPortalRole) {
+        _uiState.update { it.copy(activeRole = role, errorMessage = null, statusMessage = null) }
+    }
+
+    fun logoutPortalRole() {
+        stopAllListeners()
+        _uiState.update {
+            it.copy(
+                activeRole = UserPortalRole.NONE,
+                isAdminAuthenticated = false,
+                currentOperator = null,
+                activeCustomerId = "",
+                operators = emptyList(),
+                transactions = emptyList(),
+                complaints = emptyList(),
+                connectionRequests = emptyList(),
+                dataErrorMessage = null,
+                errorMessage = null,
+                statusMessage = null,
+            )
+        }
+    }
+
+    // --- Public Connection Request (works without login!) ---
+
+    fun submitPublicConnectionRequest(
+        fullName: String,
+        phone: String,
+        area: String,
+        address: String,
+        nidNumber: String,
+        selectedPackage: InternetPackage,
+        note: String,
+        onSuccess: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            repository.submitConnectionRequest(
+                fullName = fullName,
+                phone = phone,
+                area = area,
+                address = address,
+                nidNumber = nidNumber,
+                selectedPackage = selectedPackage,
+                note = note,
+            ).onSuccess { reqId ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = "আপনার নতুন সংযোগ আবেদন সফলভাবে জমা হয়েছে!",
+                    )
+                }
+                onSuccess(reqId)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = friendlyFirestoreMessage(err, "আবেদন জমা দেওয়া যায়নি।"),
+                    )
+                }
+            }
+        }
+    }
+
+    // --- Admin Authentication & Control ---
+
+    fun loginAdmin(username: String, password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            val reg = repository.ensureAdminRegistered()
+            if (reg.getOrNull() != true) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = "শুধুমাত্র অনুমোদিত অ্যাডমিন Google অ্যাকাউন্ট ($OWNER_EMAIL) দিয়ে অ্যাডমিন প্যানেলে প্রবেশ করা যাবে।",
+                    )
+                }
+                return@launch
+            }
+            repository.verifyOrInitAdminLogin(username, password)
+                .onSuccess { cfg ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            isAdminAuthenticated = true,
+                            activeRole = UserPortalRole.ADMIN,
+                            adminConfig = cfg,
+                            portalUrl = cfg.portalUrl.ifBlank { DEFAULT_PORTAL_URL },
+                            statusMessage = "অ্যাডমিন প্যানেলে স্বাগতম!",
+                        )
+                    }
+                    startAdminListeners()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = friendlyFirestoreMessage(err, "অ্যাডমিন লগইন ব্যর্থ হয়েছে।"),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun updateAdminCredentials(newUsername: String, newPassword: String, portalUrl: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            repository.updateAdminCredentials(newUsername, newPassword, portalUrl)
+                .onSuccess { cfg ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            adminConfig = cfg,
+                            portalUrl = cfg.portalUrl.ifBlank { DEFAULT_PORTAL_URL },
+                            statusMessage = "অ্যাডমিন ইউজারনেম, পাসওয়ার্ড ও সেটিংস আপডেট হয়েছে!",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = friendlyFirestoreMessage(err, "সেটিংস আপডেট করা যায়নি।"),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun createOperator(
+        code: String,
+        fullName: String,
+        phone: String,
+        area: String,
+        roleTitle: String,
+        password: String,
+        onCreated: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            repository.createOperator(code, fullName, phone, area, roleTitle, password)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(isBusy = false, statusMessage = "নতুন অপারেটর আইডি তৈরি হয়েছে!")
+                    }
+                    onCreated()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = friendlyFirestoreMessage(err, "অপারেটর তৈরি করা যায়নি।"),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun toggleOperatorActive(operator: OperatorAccount) {
+        viewModelScope.launch {
+            repository.toggleOperatorActive(operator, !operator.active)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = if (!operator.active) {
+                                "${operator.operatorCode} চালু করা হয়েছে।"
+                            } else {
+                                "${operator.operatorCode} বন্ধ (Inactive) করা হয়েছে।"
+                            },
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "স্ট্যাটাস পরিবর্তন হয়নি।"))
+                    }
+                }
+        }
+    }
+
+    fun resetOperatorPassword(operatorCode: String, newPassword: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.resetOperatorPassword(operatorCode, newPassword)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(statusMessage = "$operatorCode এর পাসওয়ার্ড পরিবর্তন করা হয়েছে।")
+                    }
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "পাসওয়ার্ড পরিবর্তন হয়নি।"))
+                    }
+                }
+        }
+    }
+
+    fun unbindOperatorDevice(operator: OperatorAccount) {
+        viewModelScope.launch {
+            repository.unbindOperatorDevice(operator)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(statusMessage = "${operator.operatorCode} এর ডিভাইস আনবাইন্ড করা হয়েছে।")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "ডিভাইস আনবাইন্ড ব্যর্থ।"))
+                    }
+                }
+        }
+    }
+
+    fun deleteOperator(operator: OperatorAccount) {
+        viewModelScope.launch {
+            repository.deleteOperator(operator)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(statusMessage = "${operator.operatorCode} মুছে ফেলা হয়েছে।")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "অপারেটর মুছে ফেলা যায়নি।"))
+                    }
+                }
+        }
+    }
+
+    // --- Operator Portal ---
+
+    fun loginOperator(operatorCode: String, password: String, currentUid: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            repository.loginAsOperator(operatorCode, password)
+                .onSuccess { op ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            currentOperator = op,
+                            activeRole = UserPortalRole.OPERATOR,
+                            statusMessage = "স্বাগতম, ${op.fullName} (${op.operatorCode})!",
+                        )
+                    }
+                    startOperatorListeners(currentUid)
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = friendlyFirestoreMessage(err, "অপারেটর লগইন ব্যর্থ হয়েছে।"),
+                        )
+                    }
+                }
+        }
+    }
+
+    // --- Ledger Transactions ---
+
+    fun addTransaction(
+        txType: TxType,
+        category: String,
+        customerId: String,
+        customerName: String,
+        amountText: String,
+        monthLabel: String,
+        note: String,
+        onDone: () -> Unit = {},
+    ) {
+        val amount = amountText.trim().toLongOrNull() ?: 0L
+        if (amount <= 0L) {
+            _uiState.update { it.copy(errorMessage = "সঠিক টাকার পরিমাণ লিখুন।") }
+            return
+        }
+        val state = _uiState.value
+        val opCode = if (state.activeRole == UserPortalRole.ADMIN) {
+            "ADMIN"
+        } else {
+            state.currentOperator?.operatorCode ?: "STAFF"
+        }
+        val opName = if (state.activeRole == UserPortalRole.ADMIN) {
+            state.adminConfig?.adminUsername ?: "অ্যাডমিন"
+        } else {
+            state.currentOperator?.fullName ?: "অপারেটর"
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null) }
+            repository.addTransaction(
+                operatorCode = opCode,
+                operatorName = opName,
+                txType = txType,
+                category = category,
+                customerId = customerId,
+                customerName = customerName,
+                amount = amount,
+                monthLabel = monthLabel,
+                note = note,
+            ).onSuccess {
+                _uiState.update { it.copy(isBusy = false, statusMessage = "হিসাব সফলভাবে সংরক্ষিত হয়েছে!") }
+                onDone()
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = friendlyFirestoreMessage(err, "হিসাব সংরক্ষণ করা যায়নি।"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteTransaction(txId: String) {
+        viewModelScope.launch {
+            repository.deleteTransaction(txId)
+                .onSuccess {
+                    _uiState.update { it.copy(statusMessage = "এন্ট্রি মুছে ফেলা হয়েছে।") }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "এন্ট্রি মুছে ফেলা যায়নি।"))
+                    }
+                }
+        }
+    }
+
+    // --- Customer Portal ---
+
+    fun enterCustomerPortal(
+        customerId: String,
+        name: String,
+        phone: String,
+        area: String,
+        currentUid: String,
+    ) {
+        if (customerId.trim().length < 2) {
+            _uiState.update { it.copy(errorMessage = "আপনার সঠিক গ্রাহক আইডি লিখুন।") }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                activeRole = UserPortalRole.CUSTOMER,
+                activeCustomerId = customerId.trim(),
+                activeCustomerName = name.trim(),
+                activeCustomerPhone = phone.trim(),
+                activeCustomerArea = area.trim(),
+                errorMessage = null,
+            )
+        }
+        startCustomerListeners(currentUid)
+    }
+
+    fun submitComplaint(
+        customerId: String,
+        customerName: String,
+        phone: String,
+        area: String,
+        category: String,
+        description: String,
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            repository.submitComplaint(customerId, customerName, phone, area, category, description)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            activeCustomerId = customerId.trim(),
+                            activeCustomerName = customerName.trim(),
+                            activeCustomerPhone = phone.trim(),
+                            activeCustomerArea = area.trim(),
+                            statusMessage = "আপনার অভিযোগ সফলভাবে জমা হয়েছে! শীঘ্রই সমাধান করা হবে।",
+                        )
+                    }
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = friendlyFirestoreMessage(err, "অভিযোগ জমা দেওয়া যায়নি।"),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun updateComplaintStatus(
+        complaintId: String,
+        status: ComplaintStatus,
+        assignedOperatorId: String,
+        resolutionNote: String,
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            repository.updateComplaintStatus(complaintId, status, assignedOperatorId, resolutionNote)
+                .onSuccess {
+                    _uiState.update { it.copy(statusMessage = "অভিযোগের স্ট্যাটাস আপডেট হয়েছে।") }
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "স্ট্যাটাস আপডেট ব্যর্থ।"))
+                    }
+                }
+        }
+    }
+
+    fun updateConnectionRequestStatus(
+        requestId: String,
+        status: ConnectionStatus,
+        assignedOperatorId: String,
+        adminNote: String,
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            repository.updateConnectionRequestStatus(requestId, status, assignedOperatorId, adminNote)
+                .onSuccess {
+                    _uiState.update { it.copy(statusMessage = "সংযোগ আবেদনের স্ট্যাটাস আপডেট হয়েছে।") }
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "স্ট্যাটাস আপডেট ব্যর্থ।"))
+                    }
+                }
+        }
+    }
+
+    // --- Real-time Snapshot Listeners (Two-Tier Flow Error Handling) ---
+
+    private fun startAdminListeners() {
+        stopAllListeners()
+        operatorsJob = viewModelScope.launch {
+            repository.observeOperators()
+                .catch { error -> handleStreamError("অপারেটর তালিকা লোড করা যায়নি", error) }
+                .collect { list -> _uiState.update { it.copy(operators = list, dataErrorMessage = null) } }
+        }
+        transactionsJob = viewModelScope.launch {
+            repository.observeAllTransactions()
+                .catch { error -> handleStreamError("হিসাব খাতা লোড করা যায়নি", error) }
+                .collect { list -> _uiState.update { it.copy(transactions = list) } }
+        }
+        complaintsJob = viewModelScope.launch {
+            repository.observeAllComplaints()
+                .catch { error -> handleStreamError("অভিযোগ তালিকা লোড করা যায়নি", error) }
+                .collect { list -> _uiState.update { it.copy(complaints = list) } }
+        }
+        requestsJob = viewModelScope.launch {
+            repository.observeConnectionRequests()
+                .catch { error -> handleStreamError("নতুন সংযোগ আবেদন লোড করা যায়নি", error) }
+                .collect { list -> _uiState.update { it.copy(connectionRequests = list) } }
+        }
+    }
+
+    private fun startOperatorListeners(currentUid: String) {
+        stopAllListeners()
+        transactionsJob = viewModelScope.launch {
+            repository.observeMyTransactions(currentUid)
+                .catch { error -> handleStreamError("আপনার হিসাব লোড করা যায়নি", error) }
+                .collect { list -> _uiState.update { it.copy(transactions = list, dataErrorMessage = null) } }
+        }
+        complaintsJob = viewModelScope.launch {
+            repository.observeAllComplaints()
+                .catch { error -> handleStreamError("অভিযোগ তালিকা লোড করা যায়নি", error) }
+                .collect { list -> _uiState.update { it.copy(complaints = list) } }
+        }
+        requestsJob = viewModelScope.launch {
+            repository.observeConnectionRequests()
+                .catch { error -> handleStreamError("সংযোগ আবেদন লোড করা যায়নি", error) }
+                .collect { list -> _uiState.update { it.copy(connectionRequests = list) } }
+        }
+    }
+
+    private fun startCustomerListeners(currentUid: String) {
+        stopAllListeners()
+        complaintsJob = viewModelScope.launch {
+            repository.observeMyComplaints(currentUid)
+                .catch { error -> handleStreamError("আপনার অভিযোগগুলো লোড করা যায়নি", error) }
+                .collect { list -> _uiState.update { it.copy(complaints = list, dataErrorMessage = null) } }
+        }
+    }
+
+    private fun handleStreamError(label: String, error: Throwable) {
+        val fsError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (fsError == null && error is CancellationException) throw error
+        val root = fsError ?: error
+        Log.w(TAG, "$label: ${root.message}", root)
+        _uiState.update {
+            it.copy(dataErrorMessage = friendlyFirestoreMessage(root, label))
+        }
+    }
+
+    private fun stopAllListeners() {
+        operatorsJob?.cancel()
+        transactionsJob?.cancel()
+        complaintsJob?.cancel()
+        requestsJob?.cancel()
+        operatorsJob = null
+        transactionsJob = null
+        complaintsJob = null
+        requestsJob = null
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        stopAllListeners()
+    }
+
+    private companion object {
+        const val TAG = "MashfiViewModel"
+    }
+}

@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">মাশফি অনলাইন</string>
+    <string name="app_tagline">দ্রুত ও নির্ভরযোগ্য ব্রডব্যান্ড ইন্টারনেট সেবা</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_web">ওয়েব পোর্টাল</string>
+    <string name="nav_apply">নতুন সংযোগ</string>
+    <string name="nav_portal">প্যানেল</string>
+    <string name="web_portal_url">https://asthatec.net/bo/web</string>
+    <string name="hotline_section_title">অভিযোগ ও জরুরি হটলাইন</string>
+    <string name="packages_section_title">ইন্টারনেট আইপি প্যাকেজ</string>
+</resources>

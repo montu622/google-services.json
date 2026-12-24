@@ -1,0 +1,331 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ADMIN_UID = "admin_owner_1";
+const OP_UID = "operator_emp_1";
+const CUST_UID = "customer_user_1";
+const OTHER_UID = "other_user_9";
+
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+).split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+const SAMPLE_SALT = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+const SAMPLE_HASH =
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+function pastDate(msAgo = 5000) {
+  return new Date(Date.now() - msAgo);
+}
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Public guest: can submit valid connection request without login, cannot read or tamper", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = pastDate(5000);
+
+  await assertSucceeds(
+    unauthDb.collection("connection_requests").doc("req_001").set({
+      fullName: "করিম উদ্দিন",
+      phone: "01711223344",
+      area: "মিরপুর-১০",
+      address: "বাড়ি ১২, রোড ৪, ব্লক এ",
+      nidNumber: "1990123456789",
+      packageSpeed: "25 Mbps",
+      packagePrice: 465,
+      note: "সকালে সংযোগ চাই",
+      status: "PENDING",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject price mismatch (tampered 25 Mbps for 400 Tk)
+  await assertFails(
+    unauthDb.collection("connection_requests").doc("req_bad").set({
+      fullName: "করিম উদ্দিন",
+      phone: "01711223344",
+      area: "মিরপুর-১০",
+      address: "বাড়ি ১২, রোড ৪",
+      packageSpeed: "25 Mbps",
+      packagePrice: 400,
+      status: "PENDING",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject guest trying to read PII requests
+  await assertFails(unauthDb.collection("connection_requests").get());
+  await assertFails(unauthDb.collection("connection_requests").doc("req_001").get());
+});
+
+test("Admin (verified owner email): can configure admin_config, create operator, and view all data", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: "montu622@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  const created = pastDate(10000);
+
+  await assertSucceeds(
+    adminDb.collection("admins").doc(ADMIN_UID).set({
+      userId: ADMIN_UID,
+      email: "montu622@gmail.com",
+      createdAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("admin_config").doc("primary").set({
+      userId: ADMIN_UID,
+      adminUsername: "mashfi_admin",
+      passwordSalt: SAMPLE_SALT,
+      passwordHash: SAMPLE_HASH,
+      portalUrl: "https://asthatec.net/bo/web",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("operators").doc("OP101").set({
+      userId: ADMIN_UID,
+      operatorCode: "OP101",
+      fullName: "রহিম মিয়া",
+      phone: "01712000111",
+      area: "সদর",
+      roleTitle: "লাইনম্যান",
+      passwordSalt: SAMPLE_SALT,
+      passwordHash: SAMPLE_HASH,
+      active: true,
+      assignedUid: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(adminDb.collection("operators").get());
+  await assertSucceeds(adminDb.collection("transactions").get());
+  await assertSucceeds(adminDb.collection("connection_requests").get());
+});
+
+test("Spoofed unverified owner email: denied admin privileges", async () => {
+  const spoofDb = testEnv
+    .authenticatedContext(OTHER_UID, {
+      email: "montu622@gmail.com",
+      email_verified: false,
+    })
+    .firestore();
+  const created = pastDate(5000);
+
+  await assertFails(
+    spoofDb.collection("admins").doc(OTHER_UID).set({
+      userId: OTHER_UID,
+      email: "montu622@gmail.com",
+      createdAt: created,
+    })
+  );
+  await assertFails(spoofDb.collection("admin_config").doc("primary").get());
+  await assertFails(spoofDb.collection("operators").get());
+});
+
+test("Operator flow: bind device, create session, record own transactions, denied admin actions", async () => {
+  const created = pastDate(15000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("operators").doc("OP101").set({
+      userId: ADMIN_UID,
+      operatorCode: "OP101",
+      fullName: "রহিম মিয়া",
+      phone: "01712000111",
+      area: "সদর",
+      roleTitle: "কালেক্টর",
+      passwordSalt: SAMPLE_SALT,
+      passwordHash: SAMPLE_HASH,
+      active: true,
+      assignedUid: "",
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  const opDb = testEnv.authenticatedContext(OP_UID).firestore();
+
+  // Operator reads own operator record and binds UID
+  await assertSucceeds(opDb.collection("operators").doc("OP101").get());
+  await assertSucceeds(
+    opDb.collection("operators").doc("OP101").update({
+      assignedUid: OP_UID,
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Another user cannot hijack bound operator
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  await assertFails(
+    otherDb.collection("operators").doc("OP101").update({
+      assignedUid: OTHER_UID,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Operator writes session linked to bound operator
+  await assertSucceeds(
+    opDb.collection("operator_sessions").doc(OP_UID).set({
+      userId: OP_UID,
+      operatorId: "OP101",
+      operatorName: "রহিম মিয়া",
+      active: true,
+      createdAt: created,
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Operator creates ledger transaction
+  await assertSucceeds(
+    opDb.collection("transactions").doc("tx_001").set({
+      userId: OP_UID,
+      operatorCode: "OP101",
+      operatorName: "রহিম মিয়া",
+      txType: "INCOME",
+      category: "মাসিক বিল",
+      customerId: "MSF-105",
+      customerName: "জামাল হোসেন",
+      amount: 465,
+      monthLabel: "ডিসেম্বর ২০২৬",
+      note: "নগদ গ্রহণ",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Operator can query own transactions; cannot list all transactions unfiltered
+  await assertSucceeds(
+    opDb.collection("transactions").where("userId", "==", OP_UID).get()
+  );
+  await assertFails(opDb.collection("transactions").get());
+
+  // Operator cannot access admin_config or delete operators
+  await assertFails(opDb.collection("admin_config").doc("primary").get());
+  await assertFails(opDb.collection("operators").doc("OP101").delete());
+});
+
+test("Customer complaints: customer submits and lists only own, staff resolves", async () => {
+  const created = pastDate(10000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("operators").doc("OP101").set({
+      userId: ADMIN_UID,
+      operatorCode: "OP101",
+      fullName: "রহিম মিয়া",
+      phone: "01712000111",
+      area: "সদর",
+      roleTitle: "টেকনিশিয়ান",
+      passwordSalt: SAMPLE_SALT,
+      passwordHash: SAMPLE_HASH,
+      active: true,
+      assignedUid: OP_UID,
+      createdAt: created,
+      updatedAt: created,
+    });
+    await ctx.firestore().collection("operator_sessions").doc(OP_UID).set({
+      userId: OP_UID,
+      operatorId: "OP101",
+      operatorName: "রহিম মিয়া",
+      active: true,
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  const custDb = testEnv.authenticatedContext(CUST_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const opDb = testEnv.authenticatedContext(OP_UID).firestore();
+
+  await assertSucceeds(
+    custDb.collection("complaints").doc("cmp_001").set({
+      userId: CUST_UID,
+      customerId: "MSF-202",
+      customerName: "সালমা বেগম",
+      phone: "01715556666",
+      area: "পূর্ব পাড়া",
+      category: "ইন্টারনেট নেই",
+      description: "রাউটারে লাল বাতি জ্বলছে সকাল থেকে",
+      status: "PENDING",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject ghost field `id`
+  await assertFails(
+    custDb.collection("complaints").doc("cmp_bad").set({
+      id: "cmp_bad",
+      userId: CUST_UID,
+      customerId: "MSF-202",
+      customerName: "সালমা বেগম",
+      phone: "01715556666",
+      area: "পূর্ব পাড়া",
+      category: "ধীর গতি",
+      description: "গতি কম পাচ্ছি",
+      status: "PENDING",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Customer sees only own complaints
+  await assertSucceeds(
+    custDb.collection("complaints").where("userId", "==", CUST_UID).get()
+  );
+  await assertFails(otherDb.collection("complaints").doc("cmp_001").get());
+  await assertFails(otherDb.collection("complaints").get());
+
+  // Staff updates complaint status to RESOLVED
+  await assertSucceeds(
+    opDb.collection("complaints").doc("cmp_001").update({
+      status: "RESOLVED",
+      assignedOperatorId: "OP101",
+      resolutionNote: "ফাইবার ক্যাবল জয়েন্ট ঠিক করা হয়েছে",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Terminal state lock: non-admin operator cannot modify RESOLVED complaint
+  await assertFails(
+    opDb.collection("complaints").doc("cmp_001").update({
+      status: "PENDING",
+      updatedAt: pastDate(500),
+    })
+  );
+});

@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized admin account entry mapped by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the admin." },
+        "email": { "type": "string", "description": "Verified email address of the admin." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when registered." }
+      },
+      "required": ["userId", "email", "createdAt"]
+    },
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "Admin panel username and salted SHA-256 password hash managed exclusively by admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID of admin who saved config." },
+        "adminUsername": { "type": "string", "description": "Admin login username (3-40 chars)." },
+        "passwordSalt": { "type": "string", "description": "Random hex salt for password hashing." },
+        "passwordHash": { "type": "string", "description": "SHA-256 hex hash of salt:password." },
+        "portalUrl": { "type": "string", "description": "Billing portal URL." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "adminUsername", "passwordSalt", "passwordHash", "createdAt", "updatedAt"]
+    },
+    "Operator": {
+      "title": "Operator",
+      "description": "Employee operator account created and controlled by Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Admin UID who created this operator." },
+        "operatorCode": { "type": "string", "description": "Unique uppercase operator login ID (3-24 chars)." },
+        "fullName": { "type": "string", "description": "Employee full name." },
+        "phone": { "type": "string", "description": "Employee mobile number." },
+        "area": { "type": "string", "description": "Assigned coverage area." },
+        "roleTitle": { "type": "string", "description": "Employee job role title." },
+        "passwordSalt": { "type": "string", "description": "Random hex salt for password hashing." },
+        "passwordHash": { "type": "string", "description": "SHA-256 hex hash of salt:password." },
+        "active": { "type": "boolean", "description": "Whether the operator account is active." },
+        "assignedUid": { "type": "string", "description": "Bound Google Auth UID of employee device (empty if unbound)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "operatorCode", "fullName", "phone", "area", "roleTitle", "passwordSalt", "passwordHash", "active", "assignedUid", "createdAt", "updatedAt"]
+    },
+    "OperatorSession": {
+      "title": "OperatorSession",
+      "description": "Active device binding linking a Firebase Auth UID to an approved Operator account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the employee." },
+        "operatorId": { "type": "string", "description": "Document ID / operatorCode of the linked Operator." },
+        "operatorName": { "type": "string", "description": "Display name of the operator." },
+        "active": { "type": "boolean", "description": "Mirrors operator active status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "operatorId", "operatorName", "active", "createdAt", "updatedAt"]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "ISP income, expense, or due accounting record created by admin or operator.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of creator." },
+        "operatorCode": { "type": "string", "description": "Operator code or ADMIN." },
+        "operatorName": { "type": "string", "description": "Creator display name." },
+        "txType": { "type": "string", "enum": ["INCOME", "EXPENSE", "DUE"], "description": "Transaction type." },
+        "category": { "type": "string", "description": "Accounting category." },
+        "customerId": { "type": "string", "description": "Optional customer ID." },
+        "customerName": { "type": "string", "description": "Optional customer or party name." },
+        "amount": { "type": "integer", "description": "Amount in BDT (integer)." },
+        "monthLabel": { "type": "string", "description": "Billing month label." },
+        "note": { "type": "string", "description": "Optional details or receipt note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "operatorCode", "operatorName", "txType", "category", "amount", "monthLabel", "createdAt", "updatedAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Customer technical or billing complaint ticket.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of submitter." },
+        "customerId": { "type": "string", "description": "Customer ISP ID." },
+        "customerName": { "type": "string", "description": "Customer full name." },
+        "phone": { "type": "string", "description": "Customer contact mobile." },
+        "area": { "type": "string", "description": "Customer area or address." },
+        "category": { "type": "string", "description": "Complaint category." },
+        "description": { "type": "string", "description": "Complaint details." },
+        "status": { "type": "string", "enum": ["PENDING", "IN_PROGRESS", "RESOLVED"], "description": "Ticket status." },
+        "assignedOperatorId": { "type": "string", "description": "Assigned operator code." },
+        "resolutionNote": { "type": "string", "description": "Resolution remark from staff or admin." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "customerId", "customerName", "phone", "area", "category", "description", "status", "createdAt", "updatedAt"]
+    },
+    "ConnectionRequest": {
+      "title": "ConnectionRequest",
+      "description": "Public new internet connection application (no login required to submit).",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "description": "Applicant full name." },
+        "phone": { "type": "string", "description": "Applicant phone number." },
+        "area": { "type": "string", "description": "Area or village/ward." },
+        "address": { "type": "string", "description": "Detailed address for cable installation." },
+        "nidNumber": { "type": "string", "description": "Optional NID number." },
+        "packageSpeed": { "type": "string", "enum": ["20 Mbps", "25 Mbps", "35 Mbps"], "description": "Selected speed package." },
+        "packagePrice": { "type": "integer", "description": "Package monthly price in BDT." },
+        "note": { "type": "string", "description": "Optional installation note." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "CONNECTED", "REJECTED"], "description": "Application status." },
+        "assignedOperatorId": { "type": "string", "description": "Assigned operator code." },
+        "adminNote": { "type": "string", "description": "Staff/admin remark." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["fullName", "phone", "area", "address", "packageSpeed", "packagePrice", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized admin UIDs."
+    },
+    "/admin_config/{configId}": {
+      "schema": { "$ref": "#/entities/AdminConfig" },
+      "description": "Admin panel credentials and portal configuration."
+    },
+    "/operators/{operatorId}": {
+      "schema": { "$ref": "#/entities/Operator" },
+      "description": "Employee operator accounts created by admin."
+    },
+    "/operator_sessions/{uid}": {
+      "schema": { "$ref": "#/entities/OperatorSession" },
+      "description": "Active Firebase Auth UID to Operator binding."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/LedgerTransaction" },
+      "description": "Company-wide income, expense, and due accounting ledger."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/Complaint" },
+      "description": "Customer complaints and resolution status."
+    },
+    "/connection_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ConnectionRequest" },
+      "description": "Publicly submittable new internet connection requests."
+    }
+  }
+}

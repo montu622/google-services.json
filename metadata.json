@@ -1,0 +1,6 @@
+{
+  "name": "মাশফি অনলাইন",
+  "description": "মাশফি অনলাইন আইএসপি ম্যানেজমেন্ট, asthatec.net/bo/web পোর্টাল, অ্যাডমিন ও অপারেটর হিসাব, অভিযোগ ও নতুন সংযোগ আবেদন অ্যাপ।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
