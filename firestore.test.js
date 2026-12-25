@@ -417,3 +417,93 @@ test("Employee Gmail-linked operator: verified matching Gmail can query/bind, wr
   await assertFails(unverifiedDb.collection("operators").doc("ASAD001").get());
 });
 
+test("Customer account flow & WhatsApp fields: admin creates, customer binds, hijack denied", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: "montu622@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  const created = pastDate(10000);
+
+  // Admin creates operator with WhatsApp number
+  await assertSucceeds(
+    adminDb.collection("operators").doc("ANIS001").set({
+      userId: ADMIN_UID,
+      operatorCode: "ANIS001",
+      email: "anisur@gmail.com",
+      fullName: "আনিসুর",
+      phone: "01711000222",
+      whatsappNumber: "01711000222",
+      area: "পূর্ব পাড়া",
+      roleTitle: "টেকনিশিয়ান",
+      passwordSalt: SAMPLE_SALT,
+      passwordHash: SAMPLE_HASH,
+      active: true,
+      assignedUid: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Admin creates customer ID + password + WhatsApp
+  await assertSucceeds(
+    adminDb.collection("customers").doc("MSF-301").set({
+      userId: ADMIN_UID,
+      customerCode: "MSF-301",
+      fullName: "কামাল উদ্দিন",
+      phone: "01718889999",
+      whatsappNumber: "01718889999",
+      area: "বাজার রোড",
+      passwordSalt: SAMPLE_SALT,
+      passwordHash: SAMPLE_HASH,
+      active: true,
+      assignedUid: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  const custDb = testEnv.authenticatedContext(CUST_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+  // Customer cannot list all customers
+  await assertFails(custDb.collection("customers").get());
+
+  // Customer reads unbound own ID and binds device UID
+  await assertSucceeds(custDb.collection("customers").doc("MSF-301").get());
+  await assertSucceeds(
+    custDb.collection("customers").doc("MSF-301").update({
+      assignedUid: CUST_UID,
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Another user cannot read or hijack already-bound customer
+  await assertFails(otherDb.collection("customers").doc("MSF-301").get());
+  await assertFails(
+    otherDb.collection("customers").doc("MSF-301").update({
+      assignedUid: OTHER_UID,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Customer submits complaint with mandatory WhatsApp number
+  await assertSucceeds(
+    custDb.collection("complaints").doc("cmp_wa_01").set({
+      userId: CUST_UID,
+      customerId: "MSF-301",
+      customerName: "কামাল উদ্দিন",
+      phone: "01718889999",
+      whatsappNumber: "01718889999",
+      area: "বাজার রোড",
+      category: "ইন্টারনেট নেই",
+      description: "সকাল থেকে লাইন বন্ধ আছে",
+      status: "PENDING",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+});
+
+

@@ -27,7 +27,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.MoneyOff
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.TrendingUp
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.ComplaintStatus
 import com.example.data.ConnectionStatus
+import com.example.data.CustomerAccount
 import com.example.data.DEFAULT_ADMIN_INITIAL_PASS
 import com.example.data.DEFAULT_ADMIN_USERNAME
 import com.example.data.FormatUtils
@@ -75,6 +78,7 @@ import com.example.data.SavedAdminAccount
 import com.example.data.SavedLoginStore
 import com.example.data.TxType
 import com.example.ui.components.BangladeshFlagHeader
+import com.example.ui.components.NotificationPermissionEffect
 import com.example.ui.components.StatSummaryCard
 import com.example.ui.theme.BdGreenContainer
 import com.example.ui.theme.BdGreenPrimary
@@ -89,12 +93,19 @@ fun AdminPanelScreen(
     uiState: PortalUiState,
     onBack: () -> Unit,
     onLoginAdmin: (String, String) -> Unit,
-    onCreateOperator: (String, String, String, String, String, String, String, () -> Unit) -> Unit,
+    onCreateOperator: (String, String, String, String, String, String, String, String, () -> Unit) -> Unit,
     onUpdateOperatorEmail: (String, String, () -> Unit) -> Unit,
+    onUpdateOperatorWhatsApp: (String, String, () -> Unit) -> Unit,
     onToggleOperator: (OperatorAccount) -> Unit,
     onResetOperatorPassword: (String, String, () -> Unit) -> Unit,
     onUnbindDevice: (OperatorAccount) -> Unit,
     onDeleteOperator: (OperatorAccount) -> Unit,
+    onCreateCustomer: (String, String, String, String, String, String, () -> Unit) -> Unit,
+    onUpdateCustomerWhatsApp: (String, String, () -> Unit) -> Unit,
+    onToggleCustomer: (CustomerAccount) -> Unit,
+    onResetCustomerPassword: (String, String, () -> Unit) -> Unit,
+    onUnbindCustomerDevice: (CustomerAccount) -> Unit,
+    onDeleteCustomer: (CustomerAccount) -> Unit,
     onAddTransaction: (TxType, String, String, String, String, String, String, () -> Unit) -> Unit,
     onDeleteTransaction: (String) -> Unit,
     onUpdateComplaint: (String, ComplaintStatus, String, String, () -> Unit) -> Unit,
@@ -136,12 +147,14 @@ fun AdminPanelScreen(
                 onResetCredentials = onResetCredentials,
             )
         } else {
+            NotificationPermissionEffect()
             var selectedTab by remember { mutableIntStateOf(0) }
             BackHandler(enabled = selectedTab != 0) {
                 selectedTab = 0
             }
             val tabs = listOf(
                 "ড্যাশবোর্ড",
+                "গ্রাহক (${uiState.customers.size})",
                 "অপারেটর (${uiState.operators.size})",
                 "হিসাব খাতা",
                 "অভিযোগ (${uiState.pendingComplaintCount})",
@@ -161,6 +174,35 @@ fun AdminPanelScreen(
                         onClick = { selectedTab = index },
                         text = { Text(title, style = MaterialTheme.typography.labelLarge) },
                     )
+                }
+            }
+
+            if (uiState.pendingComplaintCount > 0 && selectedTab != 4) {
+                Surface(
+                    color = BdRedContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedTab = 4 }
+                        .testTag("admin_pending_complaints_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.NotificationsActive,
+                            contentDescription = null,
+                            tint = BdRedPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "${uiState.pendingComplaintCount}টি পেন্ডিং অভিযোগ রয়েছে — দেখতে এখানে ট্যাপ করুন",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BdRedPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
 
@@ -186,37 +228,49 @@ fun AdminPanelScreen(
             ) {
                 when (selectedTab) {
                     0 -> AdminDashboardOverview(uiState = uiState)
-                    1 -> OperatorManagerTab(
+                    1 -> CustomerManagerTab(
+                        customers = uiState.customers,
+                        isBusy = uiState.isBusy,
+                        onCreateCustomer = onCreateCustomer,
+                        onUpdateWhatsApp = onUpdateCustomerWhatsApp,
+                        onToggleActive = onToggleCustomer,
+                        onResetPassword = onResetCustomerPassword,
+                        onUnbindDevice = onUnbindCustomerDevice,
+                        onDeleteCustomer = onDeleteCustomer,
+                    )
+                    2 -> OperatorManagerTab(
                         operators = uiState.operators,
                         transactions = uiState.transactions,
                         isBusy = uiState.isBusy,
                         onCreateOperator = onCreateOperator,
                         onUpdateEmail = onUpdateOperatorEmail,
+                        onUpdateWhatsApp = onUpdateOperatorWhatsApp,
                         onToggleActive = onToggleOperator,
                         onResetPassword = onResetOperatorPassword,
                         onUnbindDevice = onUnbindDevice,
                         onDeleteOperator = onDeleteOperator,
                     )
-                    2 -> LedgerTab(
+                    3 -> LedgerTab(
                         transactions = uiState.transactions,
                         isBusy = uiState.isBusy,
                         allowDelete = true,
                         onAddTransaction = onAddTransaction,
                         onDeleteTransaction = onDeleteTransaction,
                     )
-                    3 -> ComplaintsManagementTab(
+                    4 -> ComplaintsManagementTab(
                         complaints = uiState.complaints,
                         isAdmin = true,
                         defaultOperatorCode = "ADMIN",
+                        operators = uiState.operators,
                         onUpdateComplaint = onUpdateComplaint,
                     )
-                    4 -> ConnectionRequestsTab(
+                    5 -> ConnectionRequestsTab(
                         requests = uiState.connectionRequests,
                         isAdmin = true,
                         defaultOperatorCode = "ADMIN",
                         onUpdateRequest = onUpdateRequest,
                     )
-                    5 -> AdminSettingsTab(
+                    6 -> AdminSettingsTab(
                         adminConfig = uiState.adminConfig,
                         isBusy = uiState.isBusy,
                         onSaveCredentials = onSaveCredentials,
@@ -624,6 +678,29 @@ private fun AdminDashboardOverview(uiState: PortalUiState) {
                     icon = Icons.Filled.ReportProblem,
                     accentColor = BdRedPrimary,
                     containerColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                StatSummaryCard(
+                    label = "সক্রিয় গ্রাহক আইডি",
+                    value = "${uiState.activeCustomerCount} / ${uiState.customers.size}",
+                    icon = Icons.Filled.Group,
+                    accentColor = BdGreenPrimary,
+                    containerColor = BdGreenContainer,
+                    modifier = Modifier.weight(1f),
+                )
+                StatSummaryCard(
+                    label = "নতুন সংযোগ আবেদন",
+                    value = "${uiState.pendingConnectionCount}",
+                    icon = Icons.Filled.PendingActions,
+                    accentColor = GoldAmber,
+                    containerColor = GoldContainer,
                     modifier = Modifier.weight(1f),
                 )
             }

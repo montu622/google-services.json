@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.MoneyOff
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
@@ -71,6 +72,7 @@ import com.example.data.SavedLoginStore
 import com.example.data.SavedOperatorAccount
 import com.example.data.TxType
 import com.example.ui.components.BangladeshFlagHeader
+import com.example.ui.components.NotificationPermissionEffect
 import com.example.ui.components.StatSummaryCard
 import com.example.ui.theme.BdGreenContainer
 import com.example.ui.theme.BdGreenPrimary
@@ -402,6 +404,7 @@ fun OperatorPanelScreen(
                 }
             }
         } else {
+            NotificationPermissionEffect()
             var selectedTab by remember { mutableIntStateOf(0) }
             BackHandler(enabled = selectedTab != 0) {
                 selectedTab = 0
@@ -435,6 +438,36 @@ fun OperatorPanelScreen(
                     containerColor = BdRedContainer,
                     modifier = Modifier.weight(1f),
                 )
+            }
+
+            if (uiState.pendingComplaintCount > 0 && selectedTab != 1) {
+                Surface(
+                    color = BdRedContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 720.dp)
+                        .clickable { selectedTab = 1 }
+                        .testTag("operator_pending_complaints_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.NotificationsActive,
+                            contentDescription = null,
+                            tint = BdRedPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "${uiState.pendingComplaintCount}টি পেন্ডিং অভিযোগ রয়েছে — দেখতে এখানে ট্যাপ করুন",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BdRedPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
             }
 
             TabRow(selectedTabIndex = selectedTab) {

@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.ReportProblem
@@ -61,6 +63,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.ComplaintStatus
+import com.example.data.CustomerAccount
 import com.example.data.FormatUtils
 import com.example.data.MashfiCatalog
 import com.example.data.SavedCustomerAccount
@@ -70,6 +73,8 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.HotlineCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
+import com.example.ui.components.buildNewComplaintWhatsAppMessage
+import com.example.ui.components.openWhatsApp
 import com.example.ui.theme.BdGreenContainer
 import com.example.ui.theme.BdGreenPrimary
 import com.example.ui.theme.BdRedContainer
@@ -77,14 +82,18 @@ import com.example.ui.theme.BdRedPrimary
 import com.example.ui.theme.GoldAmber
 import com.example.ui.theme.GoldContainer
 import com.example.ui.viewmodel.PortalUiState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 
 @Composable
 fun CustomerPortalScreen(
     uiState: PortalUiState,
     currentUid: String,
     onBack: () -> Unit,
-    onEnterPortal: (String, String, String, String, String) -> Unit,
-    onSubmitComplaint: (String, String, String, String, String, String, () -> Unit) -> Unit,
+    onLoginCustomer: (String, String, String, (CustomerAccount) -> Unit) -> Unit,
+    onSubmitComplaint: (String, String, String, String, String, String, String, () -> Unit) -> Unit,
+    onDismissLastComplaint: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler { onBack() }
@@ -125,10 +134,8 @@ fun CustomerPortalScreen(
                     var cid by remember { mutableStateOf(savedAccounts.firstOrNull()?.customerId ?: "") }
                     var password by remember { mutableStateOf(savedAccounts.firstOrNull()?.password ?: "") }
                     var showPassword by remember { mutableStateOf(false) }
-                    var name by remember { mutableStateOf(savedAccounts.firstOrNull()?.name ?: "") }
-                    var phone by remember { mutableStateOf(savedAccounts.firstOrNull()?.phone ?: "") }
-                    var area by remember { mutableStateOf(savedAccounts.firstOrNull()?.area ?: "") }
                     var saveCredentials by remember { mutableStateOf(true) }
+                    var localError by remember { mutableStateOf<String?>(null) }
 
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (savedAccounts.isNotEmpty()) {
@@ -166,10 +173,12 @@ fun CustomerPortalScreen(
                                                 .clickable {
                                                     cid = acc.customerId
                                                     password = acc.password
-                                                    name = acc.name
-                                                    phone = acc.phone
-                                                    area = acc.area
-                                                    onEnterPortal(acc.customerId, acc.name, acc.phone, acc.area, currentUid)
+                                                    if (acc.password.isNotBlank()) {
+                                                        localError = null
+                                                        onLoginCustomer(acc.customerId, acc.password, currentUid) {}
+                                                    } else {
+                                                        localError = "অনুগ্রহ করে পাসওয়ার্ড লিখুন।"
+                                                    }
                                                 }
                                                 .testTag("saved_customer_card_${acc.customerId}"),
                                         ) {
@@ -240,14 +249,20 @@ fun CustomerPortalScreen(
                                     }
                                 }
                                 Text(
-                                    text = "গ্রাহক আইডি দিয়ে প্রবেশ করুন",
+                                    text = "গ্রাহক আইডি দিয়ে লগইন করুন",
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "অভিযোগ জানাতে অফিস থেকে পাওয়া আপনার গ্রাহক আইডি ও পাসওয়ার্ড দিয়ে লগইন করুন। (নতুন সংযোগের জন্য কোনো আইডি লাগবে না।)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 OutlinedTextField(
                                     value = cid,
                                     onValueChange = { cid = it },
-                                    label = { Text("গ্রাহক আইডি (যেমন: MSF-101) *") },
+                                    label = { Text("গ্রাহক আইডি *") },
+                                    placeholder = { Text("যেমন: MSF-101") },
                                     singleLine = true,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -256,7 +271,8 @@ fun CustomerPortalScreen(
                                 OutlinedTextField(
                                     value = password,
                                     onValueChange = { password = it },
-                                    label = { Text("পাসওয়ার্ড / পিন (সংরক্ষণের জন্য ঐচ্ছিক)") },
+                                    label = { Text("পাসওয়ার্ড *") },
+                                    placeholder = { Text("অফিস থেকে পাওয়া পাসওয়ার্ড") },
                                     singleLine = true,
                                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
@@ -270,28 +286,6 @@ fun CustomerPortalScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("customer_password_input"),
-                                )
-                                OutlinedTextField(
-                                    value = name,
-                                    onValueChange = { name = it },
-                                    label = { Text("আপনার নাম") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                OutlinedTextField(
-                                    value = phone,
-                                    onValueChange = { phone = it },
-                                    label = { Text("মোবাইল নম্বর") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                OutlinedTextField(
-                                    value = area,
-                                    onValueChange = { area = it },
-                                    label = { Text("এলাকা / ঠিকানা") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
                                 )
                                 Row(
                                     modifier = Modifier
@@ -310,43 +304,132 @@ fun CustomerPortalScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
+                                val displayErr = localError ?: uiState.errorMessage
+                                if (!displayErr.isNullOrBlank()) {
+                                    Text(
+                                        text = displayErr,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = BdRedPrimary,
+                                    )
+                                }
                                 Button(
                                     onClick = {
-                                        if (saveCredentials && cid.trim().length >= 2) {
-                                            savedAccounts = loginStore.saveCustomer(
-                                                SavedCustomerAccount(
-                                                    customerId = cid,
-                                                    password = password,
-                                                    name = name,
-                                                    phone = phone,
-                                                    area = area,
-                                                ),
-                                            )
+                                        when {
+                                            cid.trim().length < 2 -> localError = "সঠিক গ্রাহক আইডি লিখুন।"
+                                            password.isBlank() -> localError = "পাসওয়ার্ড লিখুন।"
+                                            else -> {
+                                                localError = null
+                                                val chosenPass = password
+                                                onLoginCustomer(cid, chosenPass, currentUid) { verified ->
+                                                    if (saveCredentials) {
+                                                        savedAccounts = loginStore.saveCustomer(
+                                                            SavedCustomerAccount(
+                                                                customerId = verified.customerCode,
+                                                                password = chosenPass,
+                                                                name = verified.fullName,
+                                                                phone = verified.phone,
+                                                                area = verified.area,
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
-                                        onEnterPortal(cid, name, phone, area, currentUid)
                                     },
+                                    enabled = !uiState.isBusy,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(50.dp)
+                                        .heightIn(min = 50.dp)
                                         .testTag("customer_enter_btn"),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = BdRedPrimary,
                                         contentColor = Color.White,
                                     ),
                                 ) {
-                                    Text("প্রবেশ করুন")
+                                    if (uiState.isBusy) {
+                                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                                    } else {
+                                        Text("লগইন করে প্রবেশ করুন")
+                                    }
                                 }
                             }
                         }
                     }
                 }
             } else {
+                uiState.lastSubmittedComplaint?.let { lastTicket ->
+                    item {
+                        val context = LocalContext.current
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = BdGreenContainer),
+                            border = BorderStroke(1.5.dp, BdGreenPrimary),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(Icons.Filled.CheckCircle, null, tint = BdGreenPrimary)
+                                    Text(
+                                        text = "অভিযোগ সফলভাবে জমা হয়েছে!",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BdGreenPrimary,
+                                    )
+                                }
+                                Text(
+                                    text = "দ্রুত সমাধানের জন্য নিচের বাটনে চাপ দিয়ে অপারেটরের হোয়াটসঅ্যাপে আপনার অভিযোগটি (${lastTicket.category}) পাঠিয়ে দিন।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                MashfiCatalog.hotlines.distinctBy { it.personName }.forEach { contact ->
+                                    Button(
+                                        onClick = {
+                                            openWhatsApp(
+                                                context,
+                                                contact.dialNumber,
+                                                buildNewComplaintWhatsAppMessage(lastTicket),
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = BdGreenPrimary,
+                                            contentColor = Color.White,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("notify_operator_wa_${contact.dialNumber}"),
+                                    ) {
+                                        Icon(Icons.Filled.Chat, null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("${contact.personName}-কে হোয়াটসঅ্যাপে জানান (${contact.displayNumber})")
+                                    }
+                                }
+                                TextButton(
+                                    onClick = onDismissLastComplaint,
+                                    modifier = Modifier.align(Alignment.End),
+                                ) {
+                                    Text("বন্ধ করুন")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     var name by remember(uiState.activeCustomerName) { mutableStateOf(uiState.activeCustomerName) }
                     var phone by remember(uiState.activeCustomerPhone) { mutableStateOf(uiState.activeCustomerPhone) }
+                    var whatsapp by remember(uiState.activeCustomerWhatsapp) {
+                        mutableStateOf(uiState.activeCustomerWhatsapp.ifBlank { uiState.activeCustomerPhone })
+                    }
                     var area by remember(uiState.activeCustomerArea) { mutableStateOf(uiState.activeCustomerArea) }
                     var category by remember { mutableStateOf(MashfiCatalog.complaintCategories.first()) }
                     var description by remember { mutableStateOf("") }
+                    var formError by remember { mutableStateOf<String?>(null) }
 
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -391,6 +474,19 @@ fun CustomerPortalScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
+                                value = whatsapp,
+                                onValueChange = { whatsapp = it },
+                                label = { Text("হোয়াটসঅ্যাপ নম্বর (বাধ্যতামূলক) *") },
+                                placeholder = { Text("01XXXXXXXXX") },
+                                supportingText = { Text("কাজ সম্পন্ন হলে এই হোয়াটসঅ্যাপ নম্বরে আপনাকে জানানো হবে") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                singleLine = true,
+                                isError = formError != null && whatsapp.filter { it.isDigit() }.length < 6,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("complaint_whatsapp_input"),
+                            )
+                            OutlinedTextField(
                                 value = area,
                                 onValueChange = { area = it },
                                 label = { Text("এলাকা / বাসার ঠিকানা *") },
@@ -406,21 +502,40 @@ fun CustomerPortalScreen(
                                     .fillMaxWidth()
                                     .testTag("complaint_desc_input"),
                             )
+                            if (!formError.isNullOrBlank()) {
+                                Text(
+                                    text = formError ?: "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = BdRedPrimary,
+                                )
+                            }
                             Button(
                                 onClick = {
-                                    onSubmitComplaint(
-                                        uiState.activeCustomerId,
-                                        name,
-                                        phone,
-                                        area,
-                                        category,
-                                        description,
-                                    ) { description = "" }
+                                    when {
+                                        name.trim().length < 2 -> formError = "আপনার নাম লিখুন।"
+                                        phone.trim().length < 6 -> formError = "সঠিক মোবাইল নম্বর লিখুন।"
+                                        whatsapp.filter { it.isDigit() }.length < 6 ->
+                                            formError = "অভিযোগ জমা দিতে অবশ্যই আপনার সঠিক হোয়াটসঅ্যাপ নম্বর দিন।"
+                                        area.trim().length < 2 -> formError = "এলাকা/বাসার ঠিকানা লিখুন।"
+                                        description.trim().length < 4 -> formError = "সমস্যার বিবরণ অন্তত ৪ অক্ষরে লিখুন।"
+                                        else -> {
+                                            formError = null
+                                            onSubmitComplaint(
+                                                uiState.activeCustomerId,
+                                                name,
+                                                phone,
+                                                whatsapp,
+                                                area,
+                                                category,
+                                                description,
+                                            ) { description = "" }
+                                        }
+                                    }
                                 },
                                 enabled = !uiState.isBusy,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .heightIn(min = 50.dp)
                                     .testTag("submit_complaint_btn"),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BdRedPrimary,

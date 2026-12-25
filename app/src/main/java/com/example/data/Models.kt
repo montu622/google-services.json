@@ -164,6 +164,7 @@ data class OperatorAccount(
     val email: String = "",
     val fullName: String = "",
     val phone: String = "",
+    val whatsappNumber: String = "",
     val area: String = "",
     val roleTitle: String = "",
     val passwordSalt: String = "",
@@ -212,12 +213,31 @@ data class ComplaintTicket(
     val customerId: String = "",
     val customerName: String = "",
     val phone: String = "",
+    val whatsappNumber: String = "",
     val area: String = "",
     val category: String = "",
     val description: String = "",
     val status: String = ComplaintStatus.PENDING.code,
     val assignedOperatorId: String = "",
     val resolutionNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CustomerAccount(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val customerCode: String = "",
+    val fullName: String = "",
+    val phone: String = "",
+    val whatsappNumber: String = "",
+    val area: String = "",
+    val passwordSalt: String = "",
+    val passwordHash: String = "",
+    val active: Boolean = true,
+    val assignedUid: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
@@ -266,6 +286,9 @@ object SecurityHasher {
     }
 
     fun normalizeOperatorCode(raw: String): String =
+        raw.trim().uppercase(Locale.US).replace(Regex("[^A-Z0-9_\\-]"), "")
+
+    fun normalizeCustomerCode(raw: String): String =
         raw.trim().uppercase(Locale.US).replace(Regex("[^A-Z0-9_\\-]"), "")
 }
 

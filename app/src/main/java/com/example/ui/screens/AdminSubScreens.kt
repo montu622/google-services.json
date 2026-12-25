@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
@@ -75,7 +76,10 @@ import com.example.data.OperatorAccount
 import com.example.data.TxType
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.StatusPill
+import com.example.ui.components.buildNewComplaintWhatsAppMessage
+import com.example.ui.components.buildResolvedComplaintWhatsAppMessage
 import com.example.ui.components.dialPhone
+import com.example.ui.components.openWhatsApp
 import com.example.ui.theme.BdGreenContainer
 import com.example.ui.theme.BdGreenPrimary
 import com.example.ui.theme.BdRedContainer
@@ -88,22 +92,26 @@ fun OperatorManagerTab(
     operators: List<OperatorAccount>,
     transactions: List<LedgerTransaction>,
     isBusy: Boolean,
-    onCreateOperator: (String, String, String, String, String, String, String, () -> Unit) -> Unit,
+    onCreateOperator: (String, String, String, String, String, String, String, String, () -> Unit) -> Unit,
     onUpdateEmail: (String, String, () -> Unit) -> Unit,
+    onUpdateWhatsApp: (String, String, () -> Unit) -> Unit,
     onToggleActive: (OperatorAccount) -> Unit,
     onResetPassword: (String, String, () -> Unit) -> Unit,
     onUnbindDevice: (OperatorAccount) -> Unit,
     onDeleteOperator: (OperatorAccount) -> Unit,
 ) {
+    val context = LocalContext.current
     var showCreateForm by remember { mutableStateOf(false) }
     var resetTarget by remember { mutableStateOf<OperatorAccount?>(null) }
     var emailTarget by remember { mutableStateOf<OperatorAccount?>(null) }
+    var waTarget by remember { mutableStateOf<OperatorAccount?>(null) }
 
     if (showCreateForm) {
         var code by remember { mutableStateOf("OP10${operators.size + 1}") }
         var email by remember { mutableStateOf("") }
         var name by remember { mutableStateOf("") }
         var phone by remember { mutableStateOf("") }
+        var whatsapp by remember { mutableStateOf("") }
         var area by remember { mutableStateOf("") }
         var roleTitle by remember { mutableStateOf("কালেক্টর ও টেকনিশিয়ান") }
         var password by remember { mutableStateOf("") }
@@ -200,6 +208,18 @@ fun OperatorManagerTab(
                                 .testTag("operator_create_phone_input"),
                         )
                         OutlinedTextField(
+                            value = whatsapp,
+                            onValueChange = { whatsapp = it },
+                            label = { Text("হোয়াটসঅ্যাপ নম্বর *") },
+                            placeholder = { Text("01XXXXXXXXX") },
+                            supportingText = { Text("অভিযোগের নোটিফিকেশন এই হোয়াটসঅ্যাপ নম্বরে পাঠানো হবে") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("operator_create_whatsapp_input"),
+                        )
+                        OutlinedTextField(
                             value = area,
                             onValueChange = { area = it },
                             label = { Text("এলাকা *") },
@@ -248,18 +268,20 @@ fun OperatorManagerTab(
                         Button(
                             onClick = {
                                 val cleanEmail = email.trim()
+                                val resolvedWa = whatsapp.trim().ifBlank { phone.trim() }
                                 when {
                                     code.trim().length < 3 -> localError = "অপারেটর আইডি কমপক্ষে ৩ অক্ষরের দিন।"
                                     !cleanEmail.contains("@") || !cleanEmail.contains(".") || cleanEmail.contains(" ") ->
                                         localError = "কর্মচারীর সঠিক জিমেইল অ্যাড্রেস লিখুন (যেমন: asad@gmail.com)।"
                                     name.trim().length < 2 -> localError = "কর্মচারীর নাম লিখুন।"
                                     phone.trim().length < 6 -> localError = "সঠিক মোবাইল নম্বর লিখুন।"
+                                    resolvedWa.filter { it.isDigit() }.length < 6 -> localError = "সঠিক হোয়াটসঅ্যাপ নম্বর লিখুন।"
                                     area.trim().isEmpty() -> localError = "এলাকার নাম লিখুন।"
                                     roleTitle.trim().length < 2 -> localError = "পদবি লিখুন।"
                                     password.length < 4 -> localError = "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।"
                                     else -> {
                                         localError = null
-                                        onCreateOperator(code, cleanEmail, name, phone, area, roleTitle, password) {
+                                        onCreateOperator(code, cleanEmail, name, phone, resolvedWa, area, roleTitle, password) {
                                             showCreateForm = false
                                         }
                                     }
@@ -361,6 +383,11 @@ fun OperatorManagerTab(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (op.email.isNotBlank()) MaterialTheme.colorScheme.primary else BdRedPrimary,
                                 )
+                                Text(
+                                    text = "হোয়াটসঅ্যাপ: ${op.whatsappNumber.ifBlank { op.phone }}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BdGreenPrimary,
+                                )
                             }
                             StatusPill(
                                 text = if (op.active) "সক্রিয়" else "বন্ধ",
@@ -399,6 +426,13 @@ fun OperatorManagerTab(
                                     imageVector = if (op.active) Icons.Filled.ToggleOn else Icons.Filled.ToggleOff,
                                     contentDescription = "সক্রিয়/বন্ধ",
                                     tint = if (op.active) BdGreenPrimary else BdRedPrimary,
+                                )
+                            }
+                            IconButton(onClick = { waTarget = op }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Chat,
+                                    contentDescription = "হোয়াটসঅ্যাপ নম্বর পরিবর্তন করুন",
+                                    tint = BdGreenPrimary,
                                 )
                             }
                             IconButton(onClick = { emailTarget = op }) {
@@ -534,6 +568,72 @@ fun OperatorManagerTab(
             },
             dismissButton = {
                 TextButton(onClick = { emailTarget = null }) { Text("বাতিল") }
+            },
+        )
+    }
+
+    waTarget?.let { target ->
+        var newWa by remember { mutableStateOf(target.whatsappNumber.ifBlank { target.phone }) }
+        var waErr by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { waTarget = null },
+            title = { Text("${target.operatorCode} এর হোয়াটসঅ্যাপ") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "অভিযোগ আসলে এই হোয়াটসঅ্যাপ নম্বরে ১-ট্যাপে মেসেজ পাঠানো যাবে।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = newWa,
+                        onValueChange = { newWa = it },
+                        label = { Text("হোয়াটসঅ্যাপ নম্বর *") },
+                        placeholder = { Text("01XXXXXXXXX") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (!waErr.isNullOrBlank()) {
+                        Text(
+                            text = waErr ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            openWhatsApp(
+                                context,
+                                newWa,
+                                "আসসালামু আলাইকুম ${target.fullName}, মাশফি অনলাইন অপারেটর হোয়াটসঅ্যাপ সংযোগ পরীক্ষা।",
+                            )
+                        },
+                    ) { Text("টেস্ট") }
+                    Button(
+                        onClick = {
+                            if (newWa.filter { it.isDigit() }.length < 6) {
+                                waErr = "সঠিক হোয়াটসঅ্যাপ নম্বর লিখুন।"
+                            } else {
+                                waErr = null
+                                onUpdateWhatsApp(target.operatorCode, newWa) { waTarget = null }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BdGreenPrimary,
+                            contentColor = Color.White,
+                        ),
+                    ) {
+                        Text("সেভ করুন")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { waTarget = null }) { Text("বাতিল") }
             },
         )
     }
@@ -854,25 +954,77 @@ fun ComplaintsManagementTab(
     complaints: List<ComplaintTicket>,
     isAdmin: Boolean,
     defaultOperatorCode: String,
+    operators: List<OperatorAccount> = emptyList(),
     onUpdateComplaint: (String, ComplaintStatus, String, String, () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
+    var filterStatus by remember { mutableStateOf<ComplaintStatus?>(ComplaintStatus.PENDING) }
     var editTicket by remember { mutableStateOf<ComplaintTicket?>(null) }
+    var notifyOperatorTicket by remember { mutableStateOf<ComplaintTicket?>(null) }
+    var resolvedNotifyInfo by remember { mutableStateOf<Pair<ComplaintTicket, String>?>(null) }
+
+    val pendingCount = complaints.count { it.status == ComplaintStatus.PENDING.code }
+    val inProgressCount = complaints.count { it.status == ComplaintStatus.IN_PROGRESS.code }
+    val resolvedCount = complaints.count { it.status == ComplaintStatus.RESOLVED.code }
+
+    val displayedComplaints = remember(complaints, filterStatus) {
+        if (filterStatus == null) complaints else complaints.filter { it.status == filterStatus!!.code }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (complaints.isEmpty()) {
+        item {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = filterStatus == ComplaintStatus.PENDING,
+                    onClick = { filterStatus = ComplaintStatus.PENDING },
+                    label = { Text("পেন্ডিং ($pendingCount)") },
+                    modifier = Modifier.testTag("complaints_filter_pending"),
+                )
+                FilterChip(
+                    selected = filterStatus == ComplaintStatus.IN_PROGRESS,
+                    onClick = { filterStatus = ComplaintStatus.IN_PROGRESS },
+                    label = { Text("চলমান ($inProgressCount)") },
+                    modifier = Modifier.testTag("complaints_filter_progress"),
+                )
+                FilterChip(
+                    selected = filterStatus == ComplaintStatus.RESOLVED,
+                    onClick = { filterStatus = ComplaintStatus.RESOLVED },
+                    label = { Text("সমাধান ($resolvedCount)") },
+                    modifier = Modifier.testTag("complaints_filter_resolved"),
+                )
+                FilterChip(
+                    selected = filterStatus == null,
+                    onClick = { filterStatus = null },
+                    label = { Text("সব (${complaints.size})") },
+                    modifier = Modifier.testTag("complaints_filter_all"),
+                )
+            }
+        }
+
+        if (displayedComplaints.isEmpty()) {
             item {
                 EmptyStateView(
-                    title = "কোনো অভিযোগ নেই",
-                    subtitle = "গ্রাহকদের জমা দেওয়া অভিযোগ এখানে সাথে সাথে দেখা যাবে।",
+                    title = if (filterStatus == ComplaintStatus.PENDING) {
+                        "কোনো পেন্ডিং অভিযোগ নেই"
+                    } else {
+                        "এই তালিকায় কোনো অভিযোগ নেই"
+                    },
+                    subtitle = if (filterStatus == ComplaintStatus.PENDING && complaints.isNotEmpty()) {
+                        "সব অভিযোগ দেখতে উপরের 'সব' বাটনে চাপ দিন।"
+                    } else {
+                        "গ্রাহকদের জমা দেওয়া অভিযোগ এখানে সাথে সাথে দেখা যাবে।"
+                    },
                 )
             }
         } else {
-            items(complaints, key = { it.id }) { ticket ->
+            items(displayedComplaints, key = { it.id }) { ticket ->
                 val st = ComplaintStatus.fromCode(ticket.status)
                 val (bg, fg) = when (st) {
                     ComplaintStatus.PENDING -> BdRedContainer to BdRedPrimary
@@ -880,11 +1032,15 @@ fun ComplaintsManagementTab(
                     ComplaintStatus.RESOLVED -> BdGreenContainer to BdGreenPrimary
                 }
                 val canEdit = isAdmin || st != ComplaintStatus.RESOLVED
+                val customerWa = ticket.whatsappNumber.ifBlank { ticket.phone }
 
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    border = BorderStroke(
+                        width = if (st == ComplaintStatus.PENDING) 1.5.dp else 1.dp,
+                        color = if (st == ComplaintStatus.PENDING) BdRedPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                    ),
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(
@@ -906,6 +1062,11 @@ fun ComplaintsManagementTab(
                             style = MaterialTheme.typography.labelMedium,
                             color = BdGreenPrimary,
                         )
+                        Text(
+                            text = "মোবাইল: ${ticket.phone} • হোয়াটসঅ্যাপ: $customerWa",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = ticket.description,
@@ -919,19 +1080,44 @@ fun ComplaintsManagementTab(
                                 color = BdGreenPrimary,
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             OutlinedButton(
                                 onClick = { dialPhone(context, ticket.phone) },
-                                modifier = Modifier.height(48.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Filled.Call, null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(ticket.phone)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("কল")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val msg = if (st == ComplaintStatus.RESOLVED) {
+                                        buildResolvedComplaintWhatsAppMessage(ticket, ticket.resolutionNote)
+                                    } else {
+                                        "আসসালামু আলাইকুম ${ticket.customerName}, আপনার অভিযোগ (${ticket.category}, আইডি: ${ticket.customerId}) আমাদের নজরে এসেছে। শীঘ্রই আমাদের টেকনিশিয়ান যোগাযোগ করবেন।"
+                                    }
+                                    openWhatsApp(context, customerWa, msg)
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Filled.Chat, null, tint = BdGreenPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (st == ComplaintStatus.RESOLVED) "সমাধান WA" else "গ্রাহক WA")
+                            }
+                            OutlinedButton(
+                                onClick = { notifyOperatorTicket = ticket },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Filled.Chat, null, tint = BdRedPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("অপারেটর WA")
                             }
                             if (canEdit) {
                                 Button(
@@ -942,7 +1128,7 @@ fun ComplaintsManagementTab(
                                     ),
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
-                                    Text("আপডেট")
+                                    Text("আপডেট / ডান")
                                 }
                             }
                         }
@@ -1000,8 +1186,13 @@ fun ComplaintsManagementTab(
             confirmButton = {
                 Button(
                     onClick = {
-                        onUpdateComplaint(ticket.id, selectedStatus, assignedOp, note) {
+                        val savedStatus = selectedStatus
+                        val savedNote = note
+                        onUpdateComplaint(ticket.id, savedStatus, assignedOp, savedNote) {
                             editTicket = null
+                            if (savedStatus == ComplaintStatus.RESOLVED) {
+                                resolvedNotifyInfo = ticket to savedNote
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1009,11 +1200,94 @@ fun ComplaintsManagementTab(
                         contentColor = Color.White,
                     ),
                 ) {
-                    Text("আপডেট করুন")
+                    Text(if (selectedStatus == ComplaintStatus.RESOLVED) "ডান করুন" else "আপডেট করুন")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { editTicket = null }) { Text("বাতিল") }
+            },
+        )
+    }
+
+    notifyOperatorTicket?.let { ticket ->
+        AlertDialog(
+            onDismissRequest = { notifyOperatorTicket = null },
+            title = { Text("অপারেটরকে হোয়াটসঅ্যাপে জানান") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "কোন অপারেটরের হোয়াটসঅ্যাপে এই অভিযোগটি পাঠাতে চান?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val targets = buildList {
+                        operators.filter { it.active }.forEach { op ->
+                            val wa = op.whatsappNumber.ifBlank { op.phone }
+                            if (wa.isNotBlank()) add("${op.fullName} (${op.operatorCode})" to wa)
+                        }
+                        if (isEmpty()) {
+                            MashfiCatalog.hotlines.distinctBy { it.personName }.forEach { h ->
+                                add("${h.personName} (${h.displayNumber})" to h.dialNumber)
+                            }
+                        }
+                    }
+                    targets.forEach { (label, number) ->
+                        OutlinedButton(
+                            onClick = {
+                                openWhatsApp(context, number, buildNewComplaintWhatsAppMessage(ticket))
+                                notifyOperatorTicket = null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Filled.Chat, null, tint = BdGreenPrimary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { notifyOperatorTicket = null }) { Text("বন্ধ করুন") }
+            },
+        )
+    }
+
+    resolvedNotifyInfo?.let { (ticket, note) ->
+        val customerWa = ticket.whatsappNumber.ifBlank { ticket.phone }
+        AlertDialog(
+            onDismissRequest = { resolvedNotifyInfo = null },
+            title = { Text("কাজ সম্পন্ন হয়েছে!") },
+            text = {
+                Text(
+                    text = "গ্রাহক ${ticket.customerName} (${ticket.customerId}) কে হোয়াটসঅ্যাপে ($customerWa) জানিয়ে দিন যে তার অভিযোগ সমাধান হয়েছে।",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        openWhatsApp(context, customerWa, buildResolvedComplaintWhatsAppMessage(ticket, note))
+                        resolvedNotifyInfo = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BdGreenPrimary,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(Icons.Filled.Chat, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("হোয়াটসঅ্যাপে জানান")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { resolvedNotifyInfo = null }) { Text("পরে") }
             },
         )
     }

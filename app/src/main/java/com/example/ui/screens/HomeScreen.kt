@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,6 +71,11 @@ fun HomeScreen(
     } else {
         null
     }
+    val iconPreviewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.img_icon_clean)
+    } else {
+        null
+    }
 
     Box(
         modifier = modifier
@@ -95,19 +100,19 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f),
+                            .heightIn(min = 208.dp),
                     ) {
                         AsyncImage(
                             model = R.drawable.img_hero_isp,
                             contentDescription = "মাশফি অনলাইন হাই-স্পিড ফাইবার নেটওয়ার্ক ব্যানার",
                             placeholder = previewPainter,
                             error = previewPainter,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.matchParentSize(),
                             contentScale = ContentScale.Crop,
                         )
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .matchParentSize()
                                 .background(
                                     Brush.horizontalGradient(
                                         colors = listOf(
@@ -120,9 +125,9 @@ fun HomeScreen(
                         )
                         Column(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.SpaceBetween,
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Surface(
                                 color = BdRedPrimary,
@@ -146,17 +151,41 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                            Column {
-                                Text(
-                                    text = "মাশফি অনলাইন",
-                                    style = MaterialTheme.typography.displayLarge,
-                                    color = Color.White,
-                                )
-                                Text(
-                                    text = "দ্রুত গতি • নিরবচ্ছিন্ন ইন্টারনেট • বিশ্বস্ত সেবা",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.92f),
-                                )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = BdGreenDark,
+                                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.80f)),
+                                    shadowElevation = 6.dp,
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .testTag("home_hero_wifi_logo"),
+                                ) {
+                                    AsyncImage(
+                                        model = R.drawable.img_icon_clean,
+                                        contentDescription = "মাশফি অনলাইন ওয়াইফাই লোগো",
+                                        placeholder = iconPreviewPainter,
+                                        error = iconPreviewPainter,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape),
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "মাশফি অনলাইন",
+                                        style = MaterialTheme.typography.displayLarge,
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "দ্রুত গতি • নিরবচ্ছিন্ন ইন্টারনেট • বিশ্বস্ত সেবা",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White.copy(alpha = 0.92f),
+                                    )
+                                }
                             }
                         }
                     }

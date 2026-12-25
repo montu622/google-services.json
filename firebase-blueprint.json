@@ -36,6 +36,7 @@
         "email": { "type": "string", "description": "Optional lowercase verified Gmail address linked to this employee for direct Google Sign-In." },
         "fullName": { "type": "string", "description": "Employee full name." },
         "phone": { "type": "string", "description": "Employee mobile number." },
+        "whatsappNumber": { "type": "string", "description": "Optional employee WhatsApp number for complaint alerts." },
         "area": { "type": "string", "description": "Assigned coverage area." },
         "roleTitle": { "type": "string", "description": "Employee job role title." },
         "passwordSalt": { "type": "string", "description": "Random hex salt for password hashing." },
@@ -90,6 +91,7 @@
         "customerId": { "type": "string", "description": "Customer ISP ID." },
         "customerName": { "type": "string", "description": "Customer full name." },
         "phone": { "type": "string", "description": "Customer contact mobile." },
+        "whatsappNumber": { "type": "string", "description": "Customer WhatsApp number for complaint status updates." },
         "area": { "type": "string", "description": "Customer area or address." },
         "category": { "type": "string", "description": "Complaint category." },
         "description": { "type": "string", "description": "Complaint details." },
@@ -100,6 +102,26 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
       "required": ["userId", "customerId", "customerName", "phone", "area", "category", "description", "status", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "ISP customer login account created by Admin for complaint submission.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Admin UID who created this customer account." },
+        "customerCode": { "type": "string", "description": "Unique uppercase customer login ID (2-24 chars)." },
+        "fullName": { "type": "string", "description": "Customer full name." },
+        "phone": { "type": "string", "description": "Customer mobile number." },
+        "whatsappNumber": { "type": "string", "description": "Customer WhatsApp number." },
+        "area": { "type": "string", "description": "Customer area or address." },
+        "passwordSalt": { "type": "string", "description": "Random hex salt for password hashing." },
+        "passwordHash": { "type": "string", "description": "SHA-256 hex hash of salt:password." },
+        "active": { "type": "boolean", "description": "Whether the customer account is active." },
+        "assignedUid": { "type": "string", "description": "Bound Firebase Auth UID of customer device (empty if unbound)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "customerCode", "fullName", "phone", "whatsappNumber", "area", "passwordSalt", "passwordHash", "active", "assignedUid", "createdAt", "updatedAt"]
     },
     "ConnectionRequest": {
       "title": "ConnectionRequest",
@@ -151,6 +173,10 @@
     "/connection_requests/{requestId}": {
       "schema": { "$ref": "#/entities/ConnectionRequest" },
       "description": "Publicly submittable new internet connection requests."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Admin-managed customer accounts for authenticated complaint submission."
     }
   }
 }

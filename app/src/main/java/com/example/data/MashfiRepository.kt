@@ -270,12 +270,14 @@ class MashfiRepository(
         email: String,
         fullName: String,
         phone: String,
+        whatsappNumber: String,
         area: String,
         roleTitle: String,
         password: String,
     ): Result<Unit> {
         val code = SecurityHasher.normalizeOperatorCode(rawCode)
         val cleanEmail = email.trim().lowercase(java.util.Locale.US)
+        val cleanWa = whatsappNumber.trim().ifBlank { phone.trim() }
         val path = "operators/$code"
         return try {
             val uid = requireUserId()
@@ -285,6 +287,9 @@ class MashfiRepository(
             }
             require(fullName.trim().length in 2..80) { "কর্মচারীর নাম সঠিকভাবে লিখুন।" }
             require(phone.trim().length in 6..20) { "সঠিক মোবাইল নম্বর লিখুন।" }
+            require(cleanWa.filter { it.isDigit() }.length >= 6 && cleanWa.length <= 24) {
+                "সঠিক হোয়াটসঅ্যাপ নম্বর লিখুন।"
+            }
             require(area.trim().length in 1..100) { "এলাকার নাম লিখুন।" }
             require(roleTitle.trim().length in 2..50) { "পদবি লিখুন।" }
             require(password.length >= 4) { "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।" }
@@ -301,6 +306,7 @@ class MashfiRepository(
                 "email" to cleanEmail,
                 "fullName" to fullName.trim(),
                 "phone" to phone.trim(),
+                "whatsappNumber" to cleanWa,
                 "area" to area.trim(),
                 "roleTitle" to roleTitle.trim(),
                 "passwordSalt" to salt,
@@ -316,6 +322,30 @@ class MashfiRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateOperatorWhatsApp(operatorCode: String, newWhatsApp: String): Result<Unit> {
+        val code = SecurityHasher.normalizeOperatorCode(operatorCode)
+        val cleanWa = newWhatsApp.trim()
+        val path = "operators/$code"
+        return try {
+            requireUserId()
+            require(cleanWa.filter { it.isDigit() }.length >= 6 && cleanWa.length <= 24) {
+                "সঠিক হোয়াটসঅ্যাপ নম্বর লিখুন (যেমন: 017XXXXXXXX)।"
+            }
+            db.collection("operators").document(code).update(
+                mapOf(
+                    "whatsappNumber" to cleanWa,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -692,38 +722,275 @@ class MashfiRepository(
         )
     }
 
+    // --- Customers Management (Admin) & Customer Login ---
+
+    fun observeCustomers(): Flow<List<CustomerAccount>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("customers").snapshots()
+                .map { snap ->
+                    snap.toObjects(CustomerAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.customerCode }
+                }
+                .catch { error ->
+                    val fsErr = error.findFirestoreError()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, "customers")
+                    }
+                    throw error
+                },
+        )
+    }
+
+    suspend fun createCustomer(
+        rawCode: String,
+        fullName: String,
+        phone: String,
+        whatsappNumber: String,
+        area: String,
+        password: String,
+    ): Result<Unit> {
+        val code = SecurityHasher.normalizeCustomerCode(rawCode)
+        val cleanPhone = phone.trim()
+        val cleanWa = whatsappNumber.trim().ifBlank { cleanPhone }
+        val path = "customers/$code"
+        return try {
+            val uid = requireUserId()
+            require(code.length in 2..24) { "গ্রাহক আইডি ২-২৪ অক্ষরের (A-Z, 0-9, -, _) হতে হবে।" }
+            require(fullName.trim().length in 2..80) { "গ্রাহকের নাম সঠিকভাবে লিখুন।" }
+            require(cleanPhone.length in 6..20) { "সঠিক মোবাইল নম্বর লিখুন।" }
+            require(cleanWa.filter { it.isDigit() }.length >= 6 && cleanWa.length <= 24) {
+                "সঠিক হোয়াটসঅ্যাপ নম্বর লিখুন।"
+            }
+            require(area.trim().length in 1..120) { "এলাকা/ঠিকানা লিখুন।" }
+            require(password.length >= 4) { "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।" }
+
+            val docRef = db.collection("customers").document(code)
+            if (docRef.get().await().exists()) {
+                return Result.failure(IllegalArgumentException("এই গ্রাহক আইডি ($code) ইতোমধ্যেই রয়েছে!"))
+            }
+            val salt = SecurityHasher.generateSaltHex()
+            val hash = SecurityHasher.sha256Hex(salt, password)
+            val payload = mapOf(
+                "userId" to uid,
+                "customerCode" to code,
+                "fullName" to fullName.trim(),
+                "phone" to cleanPhone,
+                "whatsappNumber" to cleanWa,
+                "area" to area.trim(),
+                "passwordSalt" to salt,
+                "passwordHash" to hash,
+                "active" to true,
+                "assignedUid" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleCustomerActive(customer: CustomerAccount, newActive: Boolean): Result<Unit> {
+        val code = customer.customerCode.ifBlank { customer.id }
+        val path = "customers/$code"
+        return try {
+            requireUserId()
+            db.collection("customers").document(code).update(
+                mapOf(
+                    "active" to newActive,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resetCustomerPassword(customerCode: String, newPassword: String): Result<Unit> {
+        val code = SecurityHasher.normalizeCustomerCode(customerCode)
+        val path = "customers/$code"
+        return try {
+            requireUserId()
+            require(newPassword.length >= 4) { "নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।" }
+            val salt = SecurityHasher.generateSaltHex()
+            val hash = SecurityHasher.sha256Hex(salt, newPassword)
+            db.collection("customers").document(code).update(
+                mapOf(
+                    "passwordSalt" to salt,
+                    "passwordHash" to hash,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCustomerWhatsApp(customerCode: String, newWhatsApp: String): Result<Unit> {
+        val code = SecurityHasher.normalizeCustomerCode(customerCode)
+        val cleanWa = newWhatsApp.trim()
+        val path = "customers/$code"
+        return try {
+            requireUserId()
+            require(cleanWa.filter { it.isDigit() }.length >= 6 && cleanWa.length <= 24) {
+                "সঠিক হোয়াটসঅ্যাপ নম্বর লিখুন।"
+            }
+            db.collection("customers").document(code).update(
+                mapOf(
+                    "whatsappNumber" to cleanWa,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unbindCustomerDevice(customer: CustomerAccount): Result<Unit> {
+        val code = customer.customerCode.ifBlank { customer.id }
+        val path = "customers/$code"
+        return try {
+            requireUserId()
+            db.collection("customers").document(code).update(
+                mapOf(
+                    "assignedUid" to "",
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCustomer(customer: CustomerAccount): Result<Unit> {
+        val code = customer.customerCode.ifBlank { customer.id }
+        val path = "customers/$code"
+        return try {
+            requireUserId()
+            db.collection("customers").document(code).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun loginAsCustomer(rawCode: String, password: String): Result<CustomerAccount> {
+        val code = SecurityHasher.normalizeCustomerCode(rawCode)
+        val path = "customers/$code"
+        return try {
+            val uid = requireUserId()
+            require(code.length in 2..24) { "সঠিক গ্রাহক আইডি লিখুন (যেমন: MSF-101)।" }
+            require(password.isNotBlank()) { "পাসওয়ার্ড লিখুন।" }
+
+            val docRef = db.collection("customers").document(code)
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                return Result.failure(IllegalArgumentException("গ্রাহক আইডি ($code) পাওয়া যায়নি। অফিস থেকে আপনার আইডি সংগ্রহ করুন।"))
+            }
+            val cust = snap.toObject(CustomerAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: return Result.failure(IllegalStateException("গ্রাহকের তথ্য পড়া যায়নি।"))
+            if (!cust.active) {
+                return Result.failure(IllegalStateException("এই গ্রাহক আইডি ($code) বর্তমানে বন্ধ রয়েছে। অফিসের সাথে যোগাযোগ করুন।"))
+            }
+            if (!SecurityHasher.verify(cust.passwordSalt, cust.passwordHash, password)) {
+                return Result.failure(IllegalArgumentException("ভুল পাসওয়ার্ড! আবার চেষ্টা করুন।"))
+            }
+            if (cust.assignedUid.isNotBlank() && cust.assignedUid != uid) {
+                return Result.failure(IllegalStateException("এই গ্রাহক আইডি অন্য একটি ডিভাইসে যুক্ত রয়েছে। ফোন বদলালে অফিসকে ডিভাইস রিসেট করতে বলুন।"))
+            }
+            if (cust.assignedUid != uid) {
+                docRef.update(
+                    mapOf(
+                        "assignedUid" to uid,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            }
+            Result.success(cust.copy(customerCode = code, assignedUid = uid))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun submitComplaint(
         customerId: String,
         customerName: String,
         phone: String,
+        whatsappNumber: String,
         area: String,
         category: String,
         description: String,
-    ): Result<Unit> {
+    ): Result<ComplaintTicket> {
         val id = generateDocId("cmp")
         val path = "complaints/$id"
         return try {
             val uid = requireUserId()
+            val cleanWa = whatsappNumber.trim()
             require(customerId.trim().length in 2..40) { "গ্রাহক আইডি লিখুন।" }
             require(customerName.trim().length in 2..80) { "গ্রাহকের নাম লিখুন।" }
             require(phone.trim().length in 6..20) { "সঠিক মোবাইল নম্বর লিখুন।" }
+            require(cleanWa.filter { it.isDigit() }.length >= 6 && cleanWa.length <= 24) {
+                "অভিযোগ জমা দিতে অবশ্যই আপনার সঠিক হোয়াটসঅ্যাপ নম্বর দিন।"
+            }
             require(area.trim().length in 2..120) { "এলাকা/ঠিকানা লিখুন।" }
             require(description.trim().length in 4..500) { "সমস্যার বিবরণ অন্তত ৪ অক্ষরে লিখুন।" }
 
+            val cleanCat = category.trim().ifBlank { "অন্যান্য" }.take(60)
             val payload = mapOf(
                 "userId" to uid,
                 "customerId" to customerId.trim().take(40),
                 "customerName" to customerName.trim().take(80),
                 "phone" to phone.trim().take(20),
+                "whatsappNumber" to cleanWa.take(24),
                 "area" to area.trim().take(120),
-                "category" to category.trim().ifBlank { "অন্যান্য" }.take(60),
+                "category" to cleanCat,
                 "description" to description.trim().take(500),
                 "status" to ComplaintStatus.PENDING.code,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             db.collection("complaints").document(id).set(payload).await()
-            Result.success(Unit)
+            val ticket = ComplaintTicket(
+                id = id,
+                userId = uid,
+                customerId = customerId.trim().take(40),
+                customerName = customerName.trim().take(80),
+                phone = phone.trim().take(20),
+                whatsappNumber = cleanWa.take(24),
+                area = area.trim().take(120),
+                category = cleanCat,
+                description = description.trim().take(500),
+                status = ComplaintStatus.PENDING.code,
+            )
+            Result.success(ticket)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

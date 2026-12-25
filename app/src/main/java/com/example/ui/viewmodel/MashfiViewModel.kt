@@ -8,6 +8,7 @@ import com.example.data.ComplaintStatus
 import com.example.data.ComplaintTicket
 import com.example.data.ConnectionRequest
 import com.example.data.ConnectionStatus
+import com.example.data.CustomerAccount
 import com.example.data.DEFAULT_PORTAL_URL
 import com.example.data.InternetPackage
 import com.example.data.LedgerTransaction
@@ -37,11 +38,16 @@ data class PortalUiState(
     val currentOperator: OperatorAccount? = null,
     val operatorEmailChecked: Boolean = false,
     val operatorEmailNotLinked: Boolean = false,
+    val currentCustomer: CustomerAccount? = null,
     val activeCustomerId: String = "",
     val activeCustomerName: String = "",
     val activeCustomerPhone: String = "",
+    val activeCustomerWhatsapp: String = "",
     val activeCustomerArea: String = "",
+    val lastSubmittedComplaint: ComplaintTicket? = null,
+    val newComplaintAlert: ComplaintTicket? = null,
     val operators: List<OperatorAccount> = emptyList(),
+    val customers: List<CustomerAccount> = emptyList(),
     val transactions: List<LedgerTransaction> = emptyList(),
     val complaints: List<ComplaintTicket> = emptyList(),
     val connectionRequests: List<ConnectionRequest> = emptyList(),
@@ -55,6 +61,7 @@ data class PortalUiState(
     val totalDue: Long get() = transactions.filter { it.txType == TxType.DUE.code }.sumOf { it.amount }
     val netBalance: Long get() = totalIncome - totalExpense
     val activeOperatorCount: Int get() = operators.count { it.active }
+    val activeCustomerCount: Int get() = customers.count { it.active }
     val pendingComplaintCount: Int get() = complaints.count { it.status == ComplaintStatus.PENDING.code }
     val pendingConnectionCount: Int get() = connectionRequests.count { it.status == ConnectionStatus.PENDING.code }
 }
@@ -67,12 +74,24 @@ class MashfiViewModel(
     val uiState: StateFlow<PortalUiState> = _uiState.asStateFlow()
 
     private var operatorsJob: Job? = null
+    private var customersJob: Job? = null
     private var transactionsJob: Job? = null
     private var complaintsJob: Job? = null
     private var requestsJob: Job? = null
 
+    private val knownPendingComplaintIds = mutableSetOf<String>()
+    private var complaintsInitialLoaded = false
+
     fun clearFeedback() {
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
+    fun clearNewComplaintAlert() {
+        _uiState.update { it.copy(newComplaintAlert = null) }
+    }
+
+    fun clearLastSubmittedComplaint() {
+        _uiState.update { it.copy(lastSubmittedComplaint = null) }
     }
 
     fun syncGoogleUser(user: FirebaseUser?) {
@@ -86,10 +105,16 @@ class MashfiViewModel(
                     isOwnerGoogleUser = false,
                     isAdminAuthenticated = false,
                     currentOperator = null,
+                    currentCustomer = null,
                     operatorEmailChecked = false,
                     operatorEmailNotLinked = false,
                     activeRole = UserPortalRole.NONE,
+                    activeCustomerId = "",
+                    activeCustomerWhatsapp = "",
+                    lastSubmittedComplaint = null,
+                    newComplaintAlert = null,
                     operators = emptyList(),
+                    customers = emptyList(),
                     transactions = emptyList(),
                     complaints = emptyList(),
                     connectionRequests = emptyList(),
@@ -127,10 +152,15 @@ class MashfiViewModel(
                 activeRole = UserPortalRole.NONE,
                 isAdminAuthenticated = false,
                 currentOperator = null,
+                currentCustomer = null,
                 operatorEmailChecked = false,
                 operatorEmailNotLinked = false,
                 activeCustomerId = "",
+                activeCustomerWhatsapp = "",
+                lastSubmittedComplaint = null,
+                newComplaintAlert = null,
                 operators = emptyList(),
+                customers = emptyList(),
                 transactions = emptyList(),
                 complaints = emptyList(),
                 connectionRequests = emptyList(),
@@ -295,6 +325,7 @@ class MashfiViewModel(
         email: String,
         fullName: String,
         phone: String,
+        whatsappNumber: String,
         area: String,
         roleTitle: String,
         password: String,
@@ -302,10 +333,10 @@ class MashfiViewModel(
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-            repository.createOperator(code, email, fullName, phone, area, roleTitle, password)
+            repository.createOperator(code, email, fullName, phone, whatsappNumber, area, roleTitle, password)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(isBusy = false, statusMessage = "নতুন অপারেটর আইডি ও জিমেইল যুক্ত হয়েছে!")
+                        it.copy(isBusy = false, statusMessage = "নতুন অপারেটর আইডি, জিমেইল ও হোয়াটসঅ্যাপ যুক্ত হয়েছে!")
                     }
                     onCreated()
                 }
@@ -315,6 +346,23 @@ class MashfiViewModel(
                             isBusy = false,
                             errorMessage = friendlyFirestoreMessage(err, "অপারেটর তৈরি করা যায়নি।"),
                         )
+                    }
+                }
+        }
+    }
+
+    fun updateOperatorWhatsApp(operatorCode: String, newWhatsApp: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateOperatorWhatsApp(operatorCode, newWhatsApp)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(statusMessage = "$operatorCode এর হোয়াটসঅ্যাপ নম্বর আপডেট হয়েছে।")
+                    }
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "হোয়াটসঅ্যাপ নম্বর আপডেট হয়নি।"))
                     }
                 }
         }
@@ -332,6 +380,125 @@ class MashfiViewModel(
                 .onFailure { err ->
                     _uiState.update {
                         it.copy(errorMessage = friendlyFirestoreMessage(err, "জিমেইল আপডেট করা যায়নি।"))
+                    }
+                }
+        }
+    }
+
+    // --- Admin Customer Accounts Management ---
+
+    fun createCustomer(
+        code: String,
+        fullName: String,
+        phone: String,
+        whatsappNumber: String,
+        area: String,
+        password: String,
+        onCreated: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            repository.createCustomer(code, fullName, phone, whatsappNumber, area, password)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(isBusy = false, statusMessage = "নতুন গ্রাহক আইডি ও পাসওয়ার্ড তৈরি হয়েছে!")
+                    }
+                    onCreated()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = friendlyFirestoreMessage(err, "গ্রাহক আইডি তৈরি করা যায়নি।"),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun toggleCustomerActive(customer: CustomerAccount) {
+        viewModelScope.launch {
+            repository.toggleCustomerActive(customer, !customer.active)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = if (!customer.active) {
+                                "${customer.customerCode} চালু করা হয়েছে।"
+                            } else {
+                                "${customer.customerCode} বন্ধ করা হয়েছে।"
+                            },
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "স্ট্যাটাস পরিবর্তন হয়নি।"))
+                    }
+                }
+        }
+    }
+
+    fun resetCustomerPassword(customerCode: String, newPassword: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.resetCustomerPassword(customerCode, newPassword)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(statusMessage = "$customerCode এর পাসওয়ার্ড পরিবর্তন করা হয়েছে।")
+                    }
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "পাসওয়ার্ড পরিবর্তন হয়নি।"))
+                    }
+                }
+        }
+    }
+
+    fun updateCustomerWhatsApp(customerCode: String, newWhatsApp: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateCustomerWhatsApp(customerCode, newWhatsApp)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(statusMessage = "$customerCode এর হোয়াটসঅ্যাপ নম্বর আপডেট হয়েছে।")
+                    }
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "হোয়াটসঅ্যাপ আপডেট হয়নি।"))
+                    }
+                }
+        }
+    }
+
+    fun unbindCustomerDevice(customer: CustomerAccount) {
+        viewModelScope.launch {
+            repository.unbindCustomerDevice(customer)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(statusMessage = "${customer.customerCode} এর ডিভাইস আনবাইন্ড করা হয়েছে।")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "ডিভাইস আনবাইন্ড ব্যর্থ।"))
+                    }
+                }
+        }
+    }
+
+    fun deleteCustomer(customer: CustomerAccount) {
+        viewModelScope.launch {
+            repository.deleteCustomer(customer)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(statusMessage = "${customer.customerCode} মুছে ফেলা হয়েছে।")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "গ্রাহক মুছে ফেলা যায়নি।"))
                     }
                 }
         }
@@ -553,56 +720,73 @@ class MashfiViewModel(
         }
     }
 
-    // --- Customer Portal ---
+    // --- Customer Portal (Admin-Issued ID + Password Login) ---
 
-    fun enterCustomerPortal(
-        customerId: String,
-        name: String,
-        phone: String,
-        area: String,
+    fun loginCustomer(
+        customerCode: String,
+        password: String,
         currentUid: String,
+        onSuccess: (CustomerAccount) -> Unit = {},
     ) {
-        if (customerId.trim().length < 2) {
-            _uiState.update { it.copy(errorMessage = "আপনার সঠিক গ্রাহক আইডি লিখুন।") }
-            return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            repository.loginAsCustomer(customerCode, password)
+                .onSuccess { cust ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            activeRole = UserPortalRole.CUSTOMER,
+                            currentCustomer = cust,
+                            activeCustomerId = cust.customerCode,
+                            activeCustomerName = cust.fullName,
+                            activeCustomerPhone = cust.phone,
+                            activeCustomerWhatsapp = cust.whatsappNumber,
+                            activeCustomerArea = cust.area,
+                            lastSubmittedComplaint = null,
+                            statusMessage = "স্বাগতম, ${cust.fullName} (${cust.customerCode})!",
+                        )
+                    }
+                    startCustomerListeners(currentUid)
+                    onSuccess(cust)
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = friendlyFirestoreMessage(err, "গ্রাহক লগইন ব্যর্থ হয়েছে।"),
+                        )
+                    }
+                }
         }
-        _uiState.update {
-            it.copy(
-                activeRole = UserPortalRole.CUSTOMER,
-                activeCustomerId = customerId.trim(),
-                activeCustomerName = name.trim(),
-                activeCustomerPhone = phone.trim(),
-                activeCustomerArea = area.trim(),
-                errorMessage = null,
-            )
-        }
-        startCustomerListeners(currentUid)
     }
 
     fun submitComplaint(
         customerId: String,
         customerName: String,
         phone: String,
+        whatsappNumber: String,
         area: String,
         category: String,
         description: String,
-        onDone: () -> Unit = {},
+        onDone: (ComplaintTicket) -> Unit = {},
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-            repository.submitComplaint(customerId, customerName, phone, area, category, description)
-                .onSuccess {
+            repository.submitComplaint(customerId, customerName, phone, whatsappNumber, area, category, description)
+                .onSuccess { ticket ->
                     _uiState.update {
                         it.copy(
                             isBusy = false,
                             activeCustomerId = customerId.trim(),
                             activeCustomerName = customerName.trim(),
                             activeCustomerPhone = phone.trim(),
+                            activeCustomerWhatsapp = whatsappNumber.trim(),
                             activeCustomerArea = area.trim(),
-                            statusMessage = "আপনার অভিযোগ সফলভাবে জমা হয়েছে! শীঘ্রই সমাধান করা হবে।",
+                            lastSubmittedComplaint = ticket,
+                            statusMessage = "আপনার অভিযোগ সফলভাবে জমা হয়েছে! নিচের বাটনে চাপ দিয়ে অপারেটরকে হোয়াটসঅ্যাপে জানান।",
                         )
                     }
-                    onDone()
+                    onDone(ticket)
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -659,12 +843,38 @@ class MashfiViewModel(
 
     // --- Real-time Snapshot Listeners (Two-Tier Flow Error Handling) ---
 
+    private fun handleIncomingStaffComplaints(list: List<ComplaintTicket>) {
+        val currentPending = list.filter { it.status == ComplaintStatus.PENDING.code }
+        val newlyArrived = if (!complaintsInitialLoaded) {
+            complaintsInitialLoaded = true
+            knownPendingComplaintIds.clear()
+            knownPendingComplaintIds.addAll(currentPending.map { it.id })
+            null
+        } else {
+            val fresh = currentPending.firstOrNull { it.id !in knownPendingComplaintIds }
+            knownPendingComplaintIds.clear()
+            knownPendingComplaintIds.addAll(currentPending.map { it.id })
+            fresh
+        }
+        _uiState.update { state ->
+            state.copy(
+                complaints = list,
+                newComplaintAlert = newlyArrived ?: state.newComplaintAlert,
+            )
+        }
+    }
+
     private fun startAdminListeners() {
         stopAllListeners()
         operatorsJob = viewModelScope.launch {
             repository.observeOperators()
                 .catch { error -> handleStreamError("অপারেটর তালিকা লোড করা যায়নি", error) }
                 .collect { list -> _uiState.update { it.copy(operators = list, dataErrorMessage = null) } }
+        }
+        customersJob = viewModelScope.launch {
+            repository.observeCustomers()
+                .catch { error -> handleStreamError("গ্রাহক তালিকা লোড করা যায়নি", error) }
+                .collect { list -> _uiState.update { it.copy(customers = list) } }
         }
         transactionsJob = viewModelScope.launch {
             repository.observeAllTransactions()
@@ -674,7 +884,7 @@ class MashfiViewModel(
         complaintsJob = viewModelScope.launch {
             repository.observeAllComplaints()
                 .catch { error -> handleStreamError("অভিযোগ তালিকা লোড করা যায়নি", error) }
-                .collect { list -> _uiState.update { it.copy(complaints = list) } }
+                .collect { list -> handleIncomingStaffComplaints(list) }
         }
         requestsJob = viewModelScope.launch {
             repository.observeConnectionRequests()
@@ -693,7 +903,7 @@ class MashfiViewModel(
         complaintsJob = viewModelScope.launch {
             repository.observeAllComplaints()
                 .catch { error -> handleStreamError("অভিযোগ তালিকা লোড করা যায়নি", error) }
-                .collect { list -> _uiState.update { it.copy(complaints = list) } }
+                .collect { list -> handleIncomingStaffComplaints(list) }
         }
         requestsJob = viewModelScope.launch {
             repository.observeConnectionRequests()
@@ -725,13 +935,17 @@ class MashfiViewModel(
 
     private fun stopAllListeners() {
         operatorsJob?.cancel()
+        customersJob?.cancel()
         transactionsJob?.cancel()
         complaintsJob?.cancel()
         requestsJob?.cancel()
         operatorsJob = null
+        customersJob = null
         transactionsJob = null
         complaintsJob = null
         requestsJob = null
+        knownPendingComplaintIds.clear()
+        complaintsInitialLoaded = false
     }
 
     override fun onCleared() {

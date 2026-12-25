@@ -92,6 +92,7 @@ service cloud.firestore {
              (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
              data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
              data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+             (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 24)) &&
              data.area is string && data.area.size() >= 1 && data.area.size() <= 100 &&
              data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 50 &&
              data.passwordSalt is string && data.passwordSalt.size() >= 16 && data.passwordSalt.size() <= 128 &&
@@ -132,12 +133,29 @@ service cloud.firestore {
              data.customerId is string && data.customerId.size() >= 2 && data.customerId.size() <= 40 &&
              data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80 &&
              data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+             (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 24)) &&
              data.area is string && data.area.size() >= 2 && data.area.size() <= 120 &&
              data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
              data.description is string && data.description.size() >= 4 && data.description.size() <= 500 &&
              data.status in ['PENDING', 'IN_PROGRESS', 'RESOLVED'] &&
              (!('assignedOperatorId' in data) || (data.assignedOperatorId is string && data.assignedOperatorId.size() <= 24)) &&
              (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 400)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomer(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.customerCode is string && data.customerCode.size() >= 2 && data.customerCode.size() <= 24 &&
+             data.customerCode.matches('^[A-Z0-9_\\-]+$') &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+             data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+             data.whatsappNumber is string && data.whatsappNumber.size() >= 6 && data.whatsappNumber.size() <= 24 &&
+             data.area is string && data.area.size() >= 1 && data.area.size() <= 120 &&
+             data.passwordSalt is string && data.passwordSalt.size() >= 16 && data.passwordSalt.size() <= 128 &&
+             data.passwordHash is string && data.passwordHash.size() == 64 &&
+             data.active is bool &&
+             data.assignedUid is string && data.assignedUid.size() <= 128 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -210,13 +228,13 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().operatorCode == operatorId &&
                        incoming().keys().hasAll(['userId', 'operatorCode', 'fullName', 'phone', 'area', 'roleTitle', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'operatorCode', 'email', 'fullName', 'phone', 'area', 'roleTitle', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'operatorCode', 'email', 'fullName', 'phone', 'whatsappNumber', 'area', 'roleTitle', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'createdAt', 'updatedAt']) &&
                        isValidOperator(incoming());
       allow update: if isSignedIn() && isValidId(operatorId) && isValidOperator(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().operatorCode == existing().operatorCode &&
                        incoming().createdAt == existing().createdAt && (
-                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'phone', 'area', 'roleTitle', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'updatedAt'])) ||
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'phone', 'whatsappNumber', 'area', 'roleTitle', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'updatedAt'])) ||
                          // Employee device bind action (matching verified Gmail, or legacy record with no email)
                          (existing().active == true &&
                           (hasOperatorEmailMatch(existing()) || hasNoOperatorEmail(existing())) &&
@@ -279,7 +297,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().status == 'PENDING' &&
                        incoming().keys().hasAll(['userId', 'customerId', 'customerName', 'phone', 'area', 'category', 'description', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'customerId', 'customerName', 'phone', 'area', 'category', 'description', 'status', 'assignedOperatorId', 'resolutionNote', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'customerId', 'customerName', 'phone', 'whatsappNumber', 'area', 'category', 'description', 'status', 'assignedOperatorId', 'resolutionNote', 'createdAt', 'updatedAt']) &&
                        isValidComplaint(incoming());
       allow update: if isStaff() && isValidId(complaintId) && isValidComplaint(incoming()) &&
                        incoming().userId == existing().userId &&
@@ -309,6 +327,33 @@ service cloud.firestore {
                        ) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedOperatorId', 'adminNote', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // 8. Admin-Managed Customer Accounts (for authenticated complaints)
+    match /customers/{customerId} {
+      allow get: if isSignedIn() && isValidId(customerId) && (
+        isStaff() ||
+        existing().assignedUid == '' ||
+        existing().assignedUid == request.auth.uid
+      );
+      allow list: if isStaff();
+      allow create: if isAdmin() && isValidId(customerId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().customerCode == customerId &&
+                       incoming().keys().hasAll(['userId', 'customerCode', 'fullName', 'phone', 'whatsappNumber', 'area', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'customerCode', 'fullName', 'phone', 'whatsappNumber', 'area', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'createdAt', 'updatedAt']) &&
+                       isValidCustomer(incoming());
+      allow update: if isSignedIn() && isValidId(customerId) && isValidCustomer(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().customerCode == existing().customerCode &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'whatsappNumber', 'area', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'updatedAt'])) ||
+                         (existing().active == true &&
+                          (existing().assignedUid == '' || existing().assignedUid == request.auth.uid) &&
+                          incoming().assignedUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['assignedUid', 'updatedAt']))
+                       );
+      allow delete: if isAdmin() && isValidId(customerId);
     }
   }
 }

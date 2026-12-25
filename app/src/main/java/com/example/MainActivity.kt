@@ -68,6 +68,7 @@ import com.example.auth.signOutGoogle
 import com.example.data.InternetPackage
 import com.example.data.MashfiRepository
 import com.example.data.UserPortalRole
+import com.example.ui.components.NotificationHelper
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.CustomerPortalScreen
 import com.example.ui.screens.HomeScreen
@@ -198,6 +199,20 @@ fun MashfiOnlineApp() {
             snackbarHostState.showSnackbar(msg)
             viewModel.clearFeedback()
         }
+    }
+
+    LaunchedEffect(uiState.newComplaintAlert) {
+        val ticket = uiState.newComplaintAlert ?: return@LaunchedEffect
+        if (uiState.isAdminAuthenticated || uiState.currentOperator != null) {
+            NotificationHelper.showComplaintNotification(
+                context = context,
+                title = "নতুন অভিযোগ: ${ticket.category}",
+                body = "${ticket.customerName} (${ticket.customerId}) • ${ticket.area} — ${ticket.description}",
+                notificationId = ticket.id.hashCode(),
+            )
+            snackbarHostState.showSnackbar("নতুন পেন্ডিং অভিযোগ এসেছে: ${ticket.customerName} (${ticket.customerId})")
+        }
+        viewModel.clearNewComplaintAlert()
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -353,11 +368,14 @@ fun MashfiOnlineApp() {
                                             uiState = uiState,
                                             onBack = { viewModel.logoutPortalRole() },
                                             onLoginAdmin = { u, p -> viewModel.loginAdmin(u, p) },
-                                            onCreateOperator = { c, em, n, ph, a, r, pw, done ->
-                                                viewModel.createOperator(c, em, n, ph, a, r, pw, done)
+                                            onCreateOperator = { c, em, n, ph, wa, a, r, pw, done ->
+                                                viewModel.createOperator(c, em, n, ph, wa, a, r, pw, done)
                                             },
                                             onUpdateOperatorEmail = { c, em, done ->
                                                 viewModel.updateOperatorEmail(c, em, done)
+                                            },
+                                            onUpdateOperatorWhatsApp = { c, wa, done ->
+                                                viewModel.updateOperatorWhatsApp(c, wa, done)
                                             },
                                             onToggleOperator = { viewModel.toggleOperatorActive(it) },
                                             onResetOperatorPassword = { c, pw, done ->
@@ -365,6 +383,18 @@ fun MashfiOnlineApp() {
                                             },
                                             onUnbindDevice = { viewModel.unbindOperatorDevice(it) },
                                             onDeleteOperator = { viewModel.deleteOperator(it) },
+                                            onCreateCustomer = { c, n, ph, wa, a, pw, done ->
+                                                viewModel.createCustomer(c, n, ph, wa, a, pw, done)
+                                            },
+                                            onUpdateCustomerWhatsApp = { c, wa, done ->
+                                                viewModel.updateCustomerWhatsApp(c, wa, done)
+                                            },
+                                            onToggleCustomer = { viewModel.toggleCustomerActive(it) },
+                                            onResetCustomerPassword = { c, pw, done ->
+                                                viewModel.resetCustomerPassword(c, pw, done)
+                                            },
+                                            onUnbindCustomerDevice = { viewModel.unbindCustomerDevice(it) },
+                                            onDeleteCustomer = { viewModel.deleteCustomer(it) },
                                             onAddTransaction = { t, cat, cid, cname, amt, m, n, done ->
                                                 viewModel.addTransaction(t, cat, cid, cname, amt, m, n, done)
                                             },
@@ -417,12 +447,15 @@ fun MashfiOnlineApp() {
                                             uiState = uiState,
                                             currentUid = user.uid,
                                             onBack = { viewModel.logoutPortalRole() },
-                                            onEnterPortal = { cid, name, phone, area, uid ->
-                                                viewModel.enterCustomerPortal(cid, name, phone, area, uid)
+                                            onLoginCustomer = { cid, pw, uid, onSuccess ->
+                                                viewModel.loginCustomer(cid, pw, uid, onSuccess)
                                             },
-                                            onSubmitComplaint = { cid, name, phone, area, cat, desc, done ->
-                                                viewModel.submitComplaint(cid, name, phone, area, cat, desc, done)
+                                            onSubmitComplaint = { cid, name, phone, wa, area, cat, desc, done ->
+                                                viewModel.submitComplaint(cid, name, phone, wa, area, cat, desc) {
+                                                    done()
+                                                }
                                             },
+                                            onDismissLastComplaint = { viewModel.clearLastSubmittedComplaint() },
                                         )
 
                                         UserPortalRole.NONE -> Unit
@@ -458,11 +491,14 @@ fun MashfiOnlineApp() {
                                             navigateBackStep()
                                         },
                                         onLoginAdmin = { u, p -> viewModel.loginAdmin(u, p) },
-                                        onCreateOperator = { c, em, n, ph, a, r, pw, done ->
-                                            viewModel.createOperator(c, em, n, ph, a, r, pw, done)
+                                        onCreateOperator = { c, em, n, ph, wa, a, r, pw, done ->
+                                            viewModel.createOperator(c, em, n, ph, wa, a, r, pw, done)
                                         },
                                         onUpdateOperatorEmail = { c, em, done ->
                                             viewModel.updateOperatorEmail(c, em, done)
+                                        },
+                                        onUpdateOperatorWhatsApp = { c, wa, done ->
+                                            viewModel.updateOperatorWhatsApp(c, wa, done)
                                         },
                                         onToggleOperator = { viewModel.toggleOperatorActive(it) },
                                         onResetOperatorPassword = { c, pw, done ->
@@ -470,6 +506,18 @@ fun MashfiOnlineApp() {
                                         },
                                         onUnbindDevice = { viewModel.unbindOperatorDevice(it) },
                                         onDeleteOperator = { viewModel.deleteOperator(it) },
+                                        onCreateCustomer = { c, n, ph, wa, a, pw, done ->
+                                            viewModel.createCustomer(c, n, ph, wa, a, pw, done)
+                                        },
+                                        onUpdateCustomerWhatsApp = { c, wa, done ->
+                                            viewModel.updateCustomerWhatsApp(c, wa, done)
+                                        },
+                                        onToggleCustomer = { viewModel.toggleCustomerActive(it) },
+                                        onResetCustomerPassword = { c, pw, done ->
+                                            viewModel.resetCustomerPassword(c, pw, done)
+                                        },
+                                        onUnbindCustomerDevice = { viewModel.unbindCustomerDevice(it) },
+                                        onDeleteCustomer = { viewModel.deleteCustomer(it) },
                                         onAddTransaction = { t, cat, cid, cname, amt, m, n, done ->
                                             viewModel.addTransaction(t, cat, cid, cname, amt, m, n, done)
                                         },
