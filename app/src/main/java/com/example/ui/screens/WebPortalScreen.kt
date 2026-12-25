@@ -449,7 +449,10 @@ fun WebPortalScreen(
                                     pageError = null
                                     webViewRef?.loadUrl(currentUrl)
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BdGreenPrimary,
+                                    contentColor = Color.White,
+                                ),
                                 modifier = Modifier.height(48.dp),
                             ) {
                                 Text("আবার চেষ্টা করুন")
@@ -499,7 +502,10 @@ fun WebPortalScreen(
                         webViewRef?.loadUrl(target)
                         showUrlDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BdGreenPrimary,
+                        contentColor = Color.White,
+                    ),
                 ) {
                     Text("যান")
                 }

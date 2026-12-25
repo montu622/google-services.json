@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
@@ -90,22 +93,205 @@ fun OperatorManagerTab(
     onUnbindDevice: (OperatorAccount) -> Unit,
     onDeleteOperator: (OperatorAccount) -> Unit,
 ) {
-    var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateForm by remember { mutableStateOf(false) }
     var resetTarget by remember { mutableStateOf<OperatorAccount?>(null) }
 
+    if (showCreateForm) {
+        var code by remember { mutableStateOf("OP10${operators.size + 1}") }
+        var name by remember { mutableStateOf("") }
+        var phone by remember { mutableStateOf("") }
+        var area by remember { mutableStateOf("") }
+        var roleTitle by remember { mutableStateOf("কালেক্টর ও টেকনিশিয়ান") }
+        var password by remember { mutableStateOf("") }
+        var showPass by remember { mutableStateOf(false) }
+        var localError by remember { mutableStateOf<String?>(null) }
+
+        BackHandler {
+            if (!isBusy) showCreateForm = false
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 140.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { if (!isBusy) showCreateForm = false },
+                        enabled = !isBusy,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "ফিরে যান",
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "নতুন অপারেটর তৈরি",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = code,
+                            onValueChange = { code = it },
+                            label = { Text("অপারেটর আইডি *") },
+                            placeholder = { Text("যেমন: OP101 বা asad001") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("operator_create_code_input"),
+                        )
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = { Text("কর্মচারীর নাম *") },
+                            placeholder = { Text("পুরো নাম লিখুন") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("operator_create_name_input"),
+                        )
+                        OutlinedTextField(
+                            value = phone,
+                            onValueChange = { phone = it },
+                            label = { Text("মোবাইল নম্বর *") },
+                            placeholder = { Text("01XXXXXXXXX") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("operator_create_phone_input"),
+                        )
+                        OutlinedTextField(
+                            value = area,
+                            onValueChange = { area = it },
+                            label = { Text("এলাকা *") },
+                            placeholder = { Text("গ্রাম / এলাকার নাম") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("operator_create_area_input"),
+                        )
+                        OutlinedTextField(
+                            value = roleTitle,
+                            onValueChange = { roleTitle = it },
+                            label = { Text("পদবি *") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("operator_create_role_input"),
+                        )
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("লগইন পাসওয়ার্ড *") },
+                            placeholder = { Text("কমপক্ষে ৪ অক্ষর") },
+                            singleLine = true,
+                            visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showPass = !showPass }) {
+                                    Icon(
+                                        imageVector = if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = "পাসওয়ার্ড দেখুন",
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("operator_create_password_input"),
+                        )
+                        if (!localError.isNullOrBlank()) {
+                            Text(
+                                text = localError ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                when {
+                                    code.trim().length < 3 -> localError = "অপারেটর আইডি কমপক্ষে ৩ অক্ষরের দিন।"
+                                    name.trim().length < 2 -> localError = "কর্মচারীর নাম লিখুন।"
+                                    phone.trim().length < 6 -> localError = "সঠিক মোবাইল নম্বর লিখুন।"
+                                    area.trim().isEmpty() -> localError = "এলাকার নাম লিখুন।"
+                                    roleTitle.trim().length < 2 -> localError = "পদবি লিখুন।"
+                                    password.length < 4 -> localError = "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।"
+                                    else -> {
+                                        localError = null
+                                        onCreateOperator(code, name, phone, area, roleTitle, password) {
+                                            showCreateForm = false
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BdGreenPrimary,
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .testTag("operator_create_submit_btn"),
+                        ) {
+                            Text("তৈরি করুন", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { showCreateForm = false },
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("বাতিল")
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Button(
-                onClick = { showCreateDialog = true },
+                onClick = { showCreateForm = true },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("admin_create_operator_btn"),
-                colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BdGreenPrimary,
+                    contentColor = Color.White,
+                ),
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -221,133 +407,6 @@ fun OperatorManagerTab(
         }
     }
 
-    if (showCreateDialog) {
-        var code by remember { mutableStateOf("OP10${operators.size + 1}") }
-        var name by remember { mutableStateOf("") }
-        var phone by remember { mutableStateOf("") }
-        var area by remember { mutableStateOf("") }
-        var roleTitle by remember { mutableStateOf("কালেক্টর ও টেকনিশিয়ান") }
-        var password by remember { mutableStateOf("") }
-        var showPass by remember { mutableStateOf(false) }
-        var localError by remember { mutableStateOf<String?>(null) }
-
-        AlertDialog(
-            onDismissRequest = { if (!isBusy) showCreateDialog = false },
-            title = { Text("নতুন অপারেটর তৈরি করুন") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it },
-                        label = { Text("অপারেটর আইডি (যেমন: OP101)") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("operator_create_code_input"),
-                    )
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("কর্মচারীর নাম") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("operator_create_name_input"),
-                    )
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
-                        label = { Text("মোবাইল নম্বর") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("operator_create_phone_input"),
-                    )
-                    OutlinedTextField(
-                        value = area,
-                        onValueChange = { area = it },
-                        label = { Text("দায়িত্বপ্রাপ্ত এলাকা") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("operator_create_area_input"),
-                    )
-                    OutlinedTextField(
-                        value = roleTitle,
-                        onValueChange = { roleTitle = it },
-                        label = { Text("পদবি") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("operator_create_role_input"),
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("লগইন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)") },
-                        singleLine = true,
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showPass = !showPass }) {
-                                Icon(
-                                    imageVector = if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = "পাসওয়ার্ড দেখুন",
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("operator_create_password_input"),
-                    )
-                    if (!localError.isNullOrBlank()) {
-                        Text(
-                            text = localError ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = BdRedPrimary,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        when {
-                            code.trim().length < 3 -> localError = "অপারেটর আইডি কমপক্ষে ৩ অক্ষরের দিন।"
-                            name.trim().length < 2 -> localError = "কর্মচারীর নাম লিখুন।"
-                            phone.trim().length < 6 -> localError = "সঠিক মোবাইল নম্বর লিখুন।"
-                            area.trim().isEmpty() -> localError = "দায়িত্বপ্রাপ্ত এলাকার নাম লিখুন।"
-                            roleTitle.trim().length < 2 -> localError = "পদবি লিখুন।"
-                            password.length < 4 -> localError = "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।"
-                            else -> {
-                                localError = null
-                                onCreateOperator(code, name, phone, area, roleTitle, password) {
-                                    showCreateDialog = false
-                                }
-                            }
-                        }
-                    },
-                    enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
-                    modifier = Modifier.testTag("operator_create_submit_btn"),
-                ) {
-                    Text("তৈরি করুন")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showCreateDialog = false },
-                    enabled = !isBusy,
-                ) { Text("বাতিল") }
-            },
-        )
-    }
-
     resetTarget?.let { target ->
         var newPass by remember { mutableStateOf("") }
         var showPass by remember { mutableStateOf(false) }
@@ -358,7 +417,8 @@ fun OperatorManagerTab(
                 OutlinedTextField(
                     value = newPass,
                     onValueChange = { newPass = it },
-                    label = { Text("নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)") },
+                    label = { Text("নতুন পাসওয়ার্ড *") },
+                    placeholder = { Text("কমপক্ষে ৪ অক্ষর") },
                     singleLine = true,
                     visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -377,7 +437,10 @@ fun OperatorManagerTab(
                     onClick = {
                         onResetPassword(target.operatorCode, newPass) { resetTarget = null }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BdRedPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BdRedPrimary,
+                        contentColor = Color.White,
+                    ),
                 ) {
                     Text("সেভ করুন")
                 }
@@ -398,25 +461,193 @@ fun LedgerTab(
     onDeleteTransaction: (String) -> Unit,
 ) {
     var filterType by remember { mutableStateOf<TxType?>(null) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddForm by remember { mutableStateOf(false) }
+
+    if (showAddForm) {
+        var txType by remember { mutableStateOf(TxType.INCOME) }
+        var category by remember { mutableStateOf(MashfiCatalog.incomeCategories.first()) }
+        var customerId by remember { mutableStateOf("") }
+        var customerName by remember { mutableStateOf("") }
+        var amount by remember { mutableStateOf("") }
+        var monthLabel by remember { mutableStateOf(FormatUtils.currentMonthLabel()) }
+        var note by remember { mutableStateOf("") }
+
+        BackHandler {
+            if (!isBusy) showAddForm = false
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 140.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { if (!isBusy) showAddForm = false },
+                        enabled = !isBusy,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "ফিরে যান",
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "নতুন হিসাব এন্ট্রি",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            TxType.entries.forEach { t ->
+                                FilterChip(
+                                    selected = txType == t,
+                                    onClick = {
+                                        txType = t
+                                        category = if (t == TxType.EXPENSE) {
+                                            MashfiCatalog.expenseCategories.first()
+                                        } else {
+                                            MashfiCatalog.incomeCategories.first()
+                                        }
+                                    },
+                                    label = { Text(t.labelBn) },
+                                )
+                            }
+                        }
+                        val categories = if (txType == TxType.EXPENSE) {
+                            MashfiCatalog.expenseCategories
+                        } else {
+                            MashfiCatalog.incomeCategories
+                        }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            categories.forEach { cat ->
+                                FilterChip(
+                                    selected = category == cat,
+                                    onClick = { category = cat },
+                                    label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = amount,
+                            onValueChange = { amount = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("টাকার পরিমাণ (৳) *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = customerId,
+                            onValueChange = { customerId = it },
+                            label = { Text("গ্রাহক আইডি") },
+                            placeholder = { Text("ঐচ্ছিক") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = customerName,
+                            onValueChange = { customerName = it },
+                            label = { Text("গ্রাহক / খাত") },
+                            placeholder = { Text("ঐচ্ছিক") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = monthLabel,
+                            onValueChange = { monthLabel = it },
+                            label = { Text("মাস") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = note,
+                            onValueChange = { note = it },
+                            label = { Text("মন্তব্য / রসিদ নোট") },
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                onAddTransaction(txType, category, customerId, customerName, amount, monthLabel, note) {
+                                    showAddForm = false
+                                }
+                            },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BdGreenPrimary,
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp),
+                        ) {
+                            Text("সংরক্ষণ করুন", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { showAddForm = false },
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("বাতিল")
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     val filtered = remember(transactions, filterType) {
         if (filterType == null) transactions else transactions.filter { it.txType == filterType!!.code }
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Button(
-                onClick = { showAddDialog = true },
+                onClick = { showAddForm = true },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("add_transaction_btn"),
-                colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BdGreenPrimary,
+                    contentColor = Color.White,
+                ),
             ) {
                 Icon(Icons.Filled.Add, null)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -529,118 +760,6 @@ fun LedgerTab(
             }
         }
     }
-
-    if (showAddDialog) {
-        var txType by remember { mutableStateOf(TxType.INCOME) }
-        var category by remember { mutableStateOf(MashfiCatalog.incomeCategories.first()) }
-        var customerId by remember { mutableStateOf("") }
-        var customerName by remember { mutableStateOf("") }
-        var amount by remember { mutableStateOf("") }
-        var monthLabel by remember { mutableStateOf(FormatUtils.currentMonthLabel()) }
-        var note by remember { mutableStateOf("") }
-
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("নতুন হিসাব এন্ট্রি") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        TxType.entries.forEach { t ->
-                            FilterChip(
-                                selected = txType == t,
-                                onClick = {
-                                    txType = t
-                                    category = if (t == TxType.EXPENSE) {
-                                        MashfiCatalog.expenseCategories.first()
-                                    } else {
-                                        MashfiCatalog.incomeCategories.first()
-                                    }
-                                },
-                                label = { Text(t.labelBn) },
-                            )
-                        }
-                    }
-                    val categories = if (txType == TxType.EXPENSE) {
-                        MashfiCatalog.expenseCategories
-                    } else {
-                        MashfiCatalog.incomeCategories
-                    }
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        categories.forEach { cat ->
-                            FilterChip(
-                                selected = category == cat,
-                                onClick = { category = cat },
-                                label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = amount,
-                        onValueChange = { amount = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("টাকার পরিমাণ (৳) *") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = customerId,
-                        onValueChange = { customerId = it },
-                        label = { Text("গ্রাহক আইডি (ঐচ্ছিক)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = customerName,
-                        onValueChange = { customerName = it },
-                        label = { Text("গ্রাহক / খাতের নাম (ঐচ্ছিক)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = monthLabel,
-                        onValueChange = { monthLabel = it },
-                        label = { Text("মাস") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = note,
-                        onValueChange = { note = it },
-                        label = { Text("মন্তব্য / রসিদ নোট") },
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onAddTransaction(txType, category, customerId, customerName, amount, monthLabel, note) {
-                            showAddDialog = false
-                        }
-                    },
-                    enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
-                ) {
-                    Text("সংরক্ষণ করুন")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("বাতিল") }
-            },
-        )
-    }
 }
 
 @Composable
@@ -730,8 +849,11 @@ fun ComplaintsManagementTab(
                             if (canEdit) {
                                 Button(
                                     onClick = { editTicket = ticket },
-                                    colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
-                                    modifier = Modifier.height(48.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BdGreenPrimary,
+                                        contentColor = Color.White,
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
                                     Text("আপডেট")
                                 }
@@ -795,7 +917,10 @@ fun ComplaintsManagementTab(
                             editTicket = null
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BdGreenPrimary,
+                        contentColor = Color.White,
+                    ),
                 ) {
                     Text("আপডেট করুন")
                 }
@@ -901,8 +1026,11 @@ fun ConnectionRequestsTab(
                             if (canEdit) {
                                 Button(
                                     onClick = { editReq = req },
-                                    colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
-                                    modifier = Modifier.height(48.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BdGreenPrimary,
+                                        contentColor = Color.White,
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
                                     Text("স্ট্যাটাস")
                                 }
@@ -966,7 +1094,10 @@ fun ConnectionRequestsTab(
                             editReq = null
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BdGreenPrimary,
+                        contentColor = Color.White,
+                    ),
                 ) {
                     Text("আপডেট করুন")
                 }
@@ -1081,9 +1212,12 @@ fun AdminSettingsTab(
                         enabled = !isBusy,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .heightIn(min = 52.dp)
                             .testTag("admin_save_credentials_btn"),
-                        colors = ButtonDefaults.buttonColors(containerColor = BdRedPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BdRedPrimary,
+                            contentColor = Color.White,
+                        ),
                     ) {
                         Icon(Icons.Filled.Save, null)
                         Spacer(modifier = Modifier.width(8.dp))

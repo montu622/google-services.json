@@ -18,15 +18,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoneyOff
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,13 +52,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.ComplaintStatus
 import com.example.data.ConnectionStatus
 import com.example.data.FormatUtils
+import com.example.data.SavedLoginStore
+import com.example.data.SavedOperatorAccount
 import com.example.data.TxType
 import com.example.ui.components.BangladeshFlagHeader
 import com.example.ui.components.StatSummaryCard
@@ -93,8 +104,13 @@ fun OperatorPanelScreen(
         )
 
         if (operator == null) {
-            var code by remember { mutableStateOf("") }
-            var password by remember { mutableStateOf("") }
+            val context = LocalContext.current
+            val loginStore = remember(context) { SavedLoginStore(context) }
+            var savedOperators by remember { mutableStateOf(loginStore.getOperators()) }
+            var code by remember { mutableStateOf(savedOperators.firstOrNull()?.operatorCode ?: "") }
+            var password by remember { mutableStateOf(savedOperators.firstOrNull()?.password ?: "") }
+            var showPassword by remember { mutableStateOf(false) }
+            var saveCredentials by remember { mutableStateOf(true) }
 
             LazyColumn(
                 modifier = Modifier
@@ -102,7 +118,83 @@ fun OperatorPanelScreen(
                     .widthIn(max = 520.dp)
                     .imePadding(),
                 contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (savedOperators.isNotEmpty()) {
+                    item {
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = BdGreenContainer.copy(alpha = 0.45f)),
+                            border = BorderStroke(1.dp, BdGreenPrimary.copy(alpha = 0.35f)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Bookmark,
+                                        contentDescription = null,
+                                        tint = BdGreenPrimary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "সংরক্ষিত অপারেটর লগইন",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BdGreenPrimary,
+                                    )
+                                }
+                                savedOperators.forEach { op ->
+                                    Surface(
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                code = op.operatorCode
+                                                password = op.password
+                                                onLoginOperator(op.operatorCode, op.password, currentUid)
+                                            }
+                                            .testTag("saved_operator_card_${op.operatorCode}"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = op.operatorCode,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    text = "পাসওয়ার্ড সংরক্ষিত • ট্যাপ করে লগইন করুন",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { savedOperators = loginStore.removeOperator(op.operatorCode) },
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Delete,
+                                                    contentDescription = "সংরক্ষিত আইডি মুছুন",
+                                                    tint = BdRedPrimary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     Card(
                         shape = MaterialTheme.shapes.large,
@@ -147,11 +239,35 @@ fun OperatorPanelScreen(
                                 onValueChange = { password = it },
                                 label = { Text("পাসওয়ার্ড") },
                                 singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            contentDescription = "পাসওয়ার্ড দেখুন",
+                                        )
+                                    }
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("operator_password_input"),
                             )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { saveCredentials = !saveCredentials },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = saveCredentials,
+                                    onCheckedChange = { saveCredentials = it },
+                                    modifier = Modifier.testTag("operator_save_credentials_checkbox"),
+                                )
+                                Text(
+                                    text = "অপারেটর আইডি ও পাসওয়ার্ড সেভ করে রাখুন",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                             if (!uiState.errorMessage.isNullOrBlank()) {
                                 Text(
                                     text = uiState.errorMessage,
@@ -160,13 +276,23 @@ fun OperatorPanelScreen(
                                 )
                             }
                             Button(
-                                onClick = { onLoginOperator(code, password, currentUid) },
+                                onClick = {
+                                    if (saveCredentials && code.trim().length >= 3 && password.isNotBlank()) {
+                                        savedOperators = loginStore.saveOperator(
+                                            SavedOperatorAccount(operatorCode = code, password = password),
+                                        )
+                                    }
+                                    onLoginOperator(code, password, currentUid)
+                                },
                                 enabled = !uiState.isBusy,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(52.dp)
                                     .testTag("operator_login_submit"),
-                                colors = ButtonDefaults.buttonColors(containerColor = BdRedPrimary),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BdRedPrimary,
+                                    contentColor = Color.White,
+                                ),
                             ) {
                                 if (uiState.isBusy) {
                                     CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)

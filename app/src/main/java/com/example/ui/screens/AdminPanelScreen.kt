@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -67,6 +71,8 @@ import com.example.data.DEFAULT_ADMIN_USERNAME
 import com.example.data.FormatUtils
 import com.example.data.OWNER_EMAIL
 import com.example.data.OperatorAccount
+import com.example.data.SavedAdminAccount
+import com.example.data.SavedLoginStore
 import com.example.data.TxType
 import com.example.ui.components.BangladeshFlagHeader
 import com.example.ui.components.StatSummaryCard
@@ -226,8 +232,17 @@ private fun AdminLoginForm(
     onLogin: (String, String) -> Unit,
     onResetCredentials: (String, String, () -> Unit) -> Unit,
 ) {
-    var username by remember(savedUsername) { mutableStateOf(if (hasExistingConfig) savedUsername else "") }
-    var password by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val loginStore = remember(context) { SavedLoginStore(context) }
+    var savedAdmin by remember { mutableStateOf(if (isOwnerGoogleUser) loginStore.getAdmin() else null) }
+    var username by remember(savedUsername, savedAdmin) {
+        mutableStateOf(
+            savedAdmin?.username
+                ?: if (hasExistingConfig) savedUsername else "",
+        )
+    }
+    var password by remember(savedAdmin) { mutableStateOf(savedAdmin?.password ?: "") }
+    var saveCredentials by remember { mutableStateOf(savedAdmin != null) }
     var showPassword by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
 
@@ -326,6 +341,42 @@ private fun AdminLoginForm(
                             .testTag("admin_login_password"),
                     )
 
+                    if (isOwnerGoogleUser) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { saveCredentials = !saveCredentials },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = saveCredentials,
+                                onCheckedChange = { saveCredentials = it },
+                                modifier = Modifier.testTag("admin_save_credentials_checkbox"),
+                            )
+                            Text(
+                                text = "অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড এই ফোনে সেভ রাখুন",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        if (savedAdmin != null) {
+                            TextButton(
+                                onClick = {
+                                    loginStore.clearAdmin()
+                                    savedAdmin = null
+                                    password = ""
+                                    saveCredentials = false
+                                },
+                                modifier = Modifier.testTag("admin_clear_saved_btn"),
+                            ) {
+                                Text(
+                                    text = "সংরক্ষিত পাসওয়ার্ড মুছে ফেলুন",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+
                     if (!errorMessage.isNullOrBlank()) {
                         Text(
                             text = errorMessage,
@@ -335,13 +386,28 @@ private fun AdminLoginForm(
                     }
 
                     Button(
-                        onClick = { onLogin(username, password) },
+                        onClick = {
+                            if (isOwnerGoogleUser) {
+                                if (saveCredentials && username.trim().isNotEmpty() && password.isNotEmpty()) {
+                                    val acc = SavedAdminAccount(username.trim(), password)
+                                    loginStore.saveAdmin(acc)
+                                    savedAdmin = acc
+                                } else if (!saveCredentials) {
+                                    loginStore.clearAdmin()
+                                    savedAdmin = null
+                                }
+                            }
+                            onLogin(username, password)
+                        },
                         enabled = !isBusy && isOwnerGoogleUser,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                             .testTag("admin_login_submit"),
-                        colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BdGreenPrimary,
+                            contentColor = Color.White,
+                        ),
                     ) {
                         if (isBusy) {
                             CircularProgressIndicator(
@@ -406,7 +472,8 @@ private fun AdminLoginForm(
                     OutlinedTextField(
                         value = resetPass,
                         onValueChange = { resetPass = it },
-                        label = { Text("নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)") },
+                        label = { Text("নতুন পাসওয়ার্ড *") },
+                        placeholder = { Text("কমপক্ষে ৬ অক্ষর") },
                         singleLine = true,
                         visualTransformation = if (showResetPass) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -459,7 +526,10 @@ private fun AdminLoginForm(
                         }
                     },
                     enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BdGreenPrimary,
+                        contentColor = Color.White,
+                    ),
                     modifier = Modifier.testTag("admin_reset_submit_btn"),
                 ) {
                     Text("সেট করে প্রবেশ করুন")

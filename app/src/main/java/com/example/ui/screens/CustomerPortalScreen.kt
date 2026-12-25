@@ -22,14 +22,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -46,13 +53,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.ComplaintStatus
 import com.example.data.FormatUtils
 import com.example.data.MashfiCatalog
+import com.example.data.SavedCustomerAccount
+import com.example.data.SavedLoginStore
 import com.example.ui.components.BangladeshFlagHeader
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.HotlineCard
@@ -107,75 +119,223 @@ fun CustomerPortalScreen(
         ) {
             if (uiState.activeCustomerId.isBlank()) {
                 item {
-                    var cid by remember { mutableStateOf("") }
-                    var name by remember { mutableStateOf("") }
-                    var phone by remember { mutableStateOf("") }
-                    var area by remember { mutableStateOf("") }
+                    val context = LocalContext.current
+                    val loginStore = remember(context) { SavedLoginStore(context) }
+                    var savedAccounts by remember { mutableStateOf(loginStore.getCustomers()) }
+                    var cid by remember { mutableStateOf(savedAccounts.firstOrNull()?.customerId ?: "") }
+                    var password by remember { mutableStateOf(savedAccounts.firstOrNull()?.password ?: "") }
+                    var showPassword by remember { mutableStateOf(false) }
+                    var name by remember { mutableStateOf(savedAccounts.firstOrNull()?.name ?: "") }
+                    var phone by remember { mutableStateOf(savedAccounts.firstOrNull()?.phone ?: "") }
+                    var area by remember { mutableStateOf(savedAccounts.firstOrNull()?.area ?: "") }
+                    var saveCredentials by remember { mutableStateOf(true) }
 
-                    Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.5.dp, BdRedPrimary.copy(alpha = 0.35f)),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Surface(
-                                color = BdRedContainer,
-                                shape = CircleShape,
-                                modifier = Modifier.size(60.dp),
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (savedAccounts.isNotEmpty()) {
+                            Card(
+                                shape = MaterialTheme.shapes.large,
+                                colors = CardDefaults.cardColors(containerColor = BdGreenContainer.copy(alpha = 0.45f)),
+                                border = BorderStroke(1.dp, BdGreenPrimary.copy(alpha = 0.35f)),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.ReportProblem, null, tint = BdRedPrimary, modifier = Modifier.size(30.dp))
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Bookmark,
+                                            contentDescription = null,
+                                            tint = BdGreenPrimary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "সংরক্ষিত গ্রাহক আইডি ও পাসওয়ার্ড",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = BdGreenPrimary,
+                                        )
+                                    }
+                                    savedAccounts.forEach { acc ->
+                                        Surface(
+                                            shape = MaterialTheme.shapes.medium,
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    cid = acc.customerId
+                                                    password = acc.password
+                                                    name = acc.name
+                                                    phone = acc.phone
+                                                    area = acc.area
+                                                    onEnterPortal(acc.customerId, acc.name, acc.phone, acc.area, currentUid)
+                                                }
+                                                .testTag("saved_customer_card_${acc.customerId}"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = acc.customerId + if (acc.name.isNotBlank()) " • ${acc.name}" else "",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                    val meta = buildList {
+                                                        if (acc.phone.isNotBlank()) add(acc.phone)
+                                                        if (acc.password.isNotBlank()) add("পাসওয়ার্ড সংরক্ষিত")
+                                                    }.joinToString(" • ")
+                                                    if (meta.isNotBlank()) {
+                                                        Text(
+                                                            text = meta,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = { savedAccounts = loginStore.removeCustomer(acc.customerId) },
+                                                    modifier = Modifier.testTag("delete_saved_customer_${acc.customerId}"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Delete,
+                                                        contentDescription = "সংরক্ষিত আইডি মুছুন",
+                                                        tint = BdRedPrimary,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = "ট্যাপ করলেই সরাসরি সেই আইডি দিয়ে লগইন হবে।",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
-                            Text(
-                                text = "গ্রাহক আইডি দিয়ে প্রবেশ করুন",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            OutlinedTextField(
-                                value = cid,
-                                onValueChange = { cid = it },
-                                label = { Text("গ্রাহক আইডি (যেমন: MSF-101) *") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("customer_id_input"),
-                            )
-                            OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it },
-                                label = { Text("আপনার নাম") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = phone,
-                                onValueChange = { phone = it },
-                                label = { Text("মোবাইল নম্বর") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = area,
-                                onValueChange = { area = it },
-                                label = { Text("এলাকা / ঠিকানা") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Button(
-                                onClick = { onEnterPortal(cid, name, phone, area, currentUid) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("customer_enter_btn"),
-                                colors = ButtonDefaults.buttonColors(containerColor = BdRedPrimary),
+                        }
+
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.5.dp, BdRedPrimary.copy(alpha = 0.35f)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text("প্রবেশ করুন")
+                                Surface(
+                                    color = BdRedContainer,
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(60.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Filled.ReportProblem, null, tint = BdRedPrimary, modifier = Modifier.size(30.dp))
+                                    }
+                                }
+                                Text(
+                                    text = "গ্রাহক আইডি দিয়ে প্রবেশ করুন",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                OutlinedTextField(
+                                    value = cid,
+                                    onValueChange = { cid = it },
+                                    label = { Text("গ্রাহক আইডি (যেমন: MSF-101) *") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("customer_id_input"),
+                                )
+                                OutlinedTextField(
+                                    value = password,
+                                    onValueChange = { password = it },
+                                    label = { Text("পাসওয়ার্ড / পিন (সংরক্ষণের জন্য ঐচ্ছিক)") },
+                                    singleLine = true,
+                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showPassword = !showPassword }) {
+                                            Icon(
+                                                imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                                contentDescription = "পাসওয়ার্ড দেখুন",
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("customer_password_input"),
+                                )
+                                OutlinedTextField(
+                                    value = name,
+                                    onValueChange = { name = it },
+                                    label = { Text("আপনার নাম") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = phone,
+                                    onValueChange = { phone = it },
+                                    label = { Text("মোবাইল নম্বর") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = area,
+                                    onValueChange = { area = it },
+                                    label = { Text("এলাকা / ঠিকানা") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { saveCredentials = !saveCredentials },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = saveCredentials,
+                                        onCheckedChange = { saveCredentials = it },
+                                        modifier = Modifier.testTag("customer_save_credentials_checkbox"),
+                                    )
+                                    Text(
+                                        text = "আমার আইডি ও পাসওয়ার্ড এই ফোনে সেভ রাখুন",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        if (saveCredentials && cid.trim().length >= 2) {
+                                            savedAccounts = loginStore.saveCustomer(
+                                                SavedCustomerAccount(
+                                                    customerId = cid,
+                                                    password = password,
+                                                    name = name,
+                                                    phone = phone,
+                                                    area = area,
+                                                ),
+                                            )
+                                        }
+                                        onEnterPortal(cid, name, phone, area, currentUid)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("customer_enter_btn"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BdRedPrimary,
+                                        contentColor = Color.White,
+                                    ),
+                                ) {
+                                    Text("প্রবেশ করুন")
+                                }
                             }
                         }
                     }
@@ -262,7 +422,10 @@ fun CustomerPortalScreen(
                                     .fillMaxWidth()
                                     .height(50.dp)
                                     .testTag("submit_complaint_btn"),
-                                colors = ButtonDefaults.buttonColors(containerColor = BdRedPrimary),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BdRedPrimary,
+                                    contentColor = Color.White,
+                                ),
                             ) {
                                 if (uiState.isBusy) {
                                     CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
