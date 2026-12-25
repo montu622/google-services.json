@@ -329,3 +329,91 @@ test("Customer complaints: customer submits and lists only own, staff resolves",
     })
   );
 });
+
+test("Employee Gmail-linked operator: verified matching Gmail can query/bind, wrong or unverified Gmail denied", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: "montu622@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  const created = pastDate(10000);
+
+  await assertSucceeds(
+    adminDb.collection("operators").doc("ASAD001").set({
+      userId: ADMIN_UID,
+      operatorCode: "ASAD001",
+      email: "asad.staff@gmail.com",
+      fullName: "আসাদ",
+      phone: "01613907896",
+      area: "ছয়ঘরিয়া",
+      roleTitle: "টেকনিশিয়ান",
+      passwordSalt: SAMPLE_SALT,
+      passwordHash: SAMPLE_HASH,
+      active: true,
+      assignedUid: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Employee with matching verified Gmail can query, read, and bind own UID
+  const asadDb = testEnv
+    .authenticatedContext("asad_uid_1", {
+      email: "asad.staff@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  await assertSucceeds(
+    asadDb.collection("operators").where("email", "==", "asad.staff@gmail.com").get()
+  );
+  await assertSucceeds(asadDb.collection("operators").doc("ASAD001").get());
+  await assertSucceeds(
+    asadDb.collection("operators").doc("ASAD001").update({
+      assignedUid: "asad_uid_1",
+      updatedAt: pastDate(2000),
+    })
+  );
+  await assertSucceeds(
+    asadDb.collection("operator_sessions").doc("asad_uid_1").set({
+      userId: "asad_uid_1",
+      operatorId: "ASAD001",
+      operatorName: "আসাদ",
+      active: true,
+      createdAt: created,
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Wrong Gmail cannot read/list or hijack
+  const strangerDb = testEnv
+    .authenticatedContext("stranger_uid", {
+      email: "stranger@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  await assertFails(
+    strangerDb.collection("operators").where("email", "==", "asad.staff@gmail.com").get()
+  );
+  await assertFails(strangerDb.collection("operators").doc("ASAD001").get());
+  await assertFails(
+    strangerDb.collection("operators").doc("ASAD001").update({
+      assignedUid: "stranger_uid",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Spoofed unverified Gmail cannot read/list or bind
+  const unverifiedDb = testEnv
+    .authenticatedContext("spoof_asad", {
+      email: "asad.staff@gmail.com",
+      email_verified: false,
+    })
+    .firestore();
+  await assertFails(
+    unverifiedDb.collection("operators").where("email", "==", "asad.staff@gmail.com").get()
+  );
+  await assertFails(unverifiedDb.collection("operators").doc("ASAD001").get());
+});
+

@@ -161,6 +161,7 @@ data class OperatorAccount(
     @DocumentId val id: String = "",
     val userId: String = "",
     val operatorCode: String = "",
+    val email: String = "",
     val fullName: String = "",
     val phone: String = "",
     val area: String = "",

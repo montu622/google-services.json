@@ -89,7 +89,8 @@ fun AdminPanelScreen(
     uiState: PortalUiState,
     onBack: () -> Unit,
     onLoginAdmin: (String, String) -> Unit,
-    onCreateOperator: (String, String, String, String, String, String, () -> Unit) -> Unit,
+    onCreateOperator: (String, String, String, String, String, String, String, () -> Unit) -> Unit,
+    onUpdateOperatorEmail: (String, String, () -> Unit) -> Unit,
     onToggleOperator: (OperatorAccount) -> Unit,
     onResetOperatorPassword: (String, String, () -> Unit) -> Unit,
     onUnbindDevice: (OperatorAccount) -> Unit,
@@ -136,6 +137,9 @@ fun AdminPanelScreen(
             )
         } else {
             var selectedTab by remember { mutableIntStateOf(0) }
+            BackHandler(enabled = selectedTab != 0) {
+                selectedTab = 0
+            }
             val tabs = listOf(
                 "ড্যাশবোর্ড",
                 "অপারেটর (${uiState.operators.size})",
@@ -187,6 +191,7 @@ fun AdminPanelScreen(
                         transactions = uiState.transactions,
                         isBusy = uiState.isBusy,
                         onCreateOperator = onCreateOperator,
+                        onUpdateEmail = onUpdateOperatorEmail,
                         onToggleActive = onToggleOperator,
                         onResetPassword = onResetOperatorPassword,
                         onUnbindDevice = onUnbindDevice,

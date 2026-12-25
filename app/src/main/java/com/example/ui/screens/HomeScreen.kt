@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PhoneInTalk
@@ -197,26 +196,15 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         QuickPortalTile(
-                            title = "অ্যাডমিন প্যানেল",
-                            subtitle = "পূর্ণ নিয়ন্ত্রণ ও হিসাব",
-                            icon = Icons.Filled.AdminPanelSettings,
+                            title = "অপারেটর লগইন (কর্মচারী)",
+                            subtitle = "কর্মচারী হিসাব, অভিযোগ ও সংযোগের কাজ",
+                            icon = Icons.Filled.Badge,
                             containerColor = MaterialTheme.colorScheme.surface,
                             contentColor = BdGreenPrimary,
                             outlined = true,
-                            testTag = "home_tile_admin",
-                            onClick = { onOpenRolePortal(UserPortalRole.ADMIN) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        QuickPortalTile(
-                            title = "অপারেটর লগইন",
-                            subtitle = "কর্মচারী হিসাব ও কাজ",
-                            icon = Icons.Filled.Badge,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = BdRedPrimary,
-                            outlined = true,
                             testTag = "home_tile_operator",
                             onClick = { onOpenRolePortal(UserPortalRole.OPERATOR) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

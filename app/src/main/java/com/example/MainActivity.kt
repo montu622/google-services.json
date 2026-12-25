@@ -1,7 +1,11 @@
 package com.example
 
+import android.app.Activity
 import android.os.Bundle
+import android.os.SystemClock
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -41,8 +45,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,12 +57,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.configureAppCheck
+import com.example.auth.signOutGoogle
 import com.example.data.InternetPackage
 import com.example.data.MashfiRepository
 import com.example.data.UserPortalRole
@@ -109,11 +118,56 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MashfiOnlineApp() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
+    val tabBackStack = remember { mutableStateListOf<AppTab>() }
+    var lastBackPressAt by remember { mutableLongStateOf(0L) }
     var preselectedPackage by remember { mutableStateOf<InternetPackage?>(null) }
     var showAiAssistant by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val navigateToTab: (AppTab) -> Unit = { target ->
+        if (target != selectedTab) {
+            if (tabBackStack.size >= 10) {
+                tabBackStack.removeAt(0)
+            }
+            if (tabBackStack.lastOrNull() != selectedTab) {
+                tabBackStack.add(selectedTab)
+            }
+            selectedTab = target
+        }
+    }
+
+    val navigateBackStep: () -> Unit = {
+        when {
+            showAiAssistant -> showAiAssistant = false
+            tabBackStack.isNotEmpty() -> {
+                selectedTab = tabBackStack.removeAt(tabBackStack.lastIndex)
+            }
+            selectedTab != AppTab.HOME -> {
+                selectedTab = AppTab.HOME
+            }
+            else -> {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastBackPressAt < 2000L) {
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackPressAt = now
+                    Toast.makeText(
+                        context,
+                        "অ্যাপ থেকে বের হতে আবার ব্যাক বাটন চাপুন",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = true) {
+        navigateBackStep()
+    }
 
     val viewModel: MashfiViewModel = viewModel(
         factory = viewModelFactory {
@@ -136,6 +190,7 @@ fun MashfiOnlineApp() {
     }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val visibleTabs = remember { AppTab.entries.filter { it != AppTab.ADMIN } }
 
     LaunchedEffect(uiState.statusMessage, uiState.errorMessage) {
         val msg = uiState.statusMessage ?: uiState.errorMessage
@@ -173,17 +228,11 @@ fun MashfiOnlineApp() {
                         tonalElevation = 4.dp,
                         modifier = Modifier.navigationBarsPadding(),
                     ) {
-                        AppTab.entries.forEach { tab ->
+                        visibleTabs.forEach { tab ->
                             val isSelected = selectedTab == tab
                             NavigationBarItem(
                                 selected = isSelected,
-                                onClick = {
-                                    if (tab != AppTab.PORTAL) {
-                                        selectedTab = tab
-                                    } else {
-                                        selectedTab = AppTab.PORTAL
-                                    }
-                                },
+                                onClick = { navigateToTab(tab) },
                                 icon = {
                                     Icon(
                                         imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
@@ -212,11 +261,11 @@ fun MashfiOnlineApp() {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
                     ) {
-                        AppTab.entries.forEach { tab ->
+                        visibleTabs.forEach { tab ->
                             val isSelected = selectedTab == tab
                             NavigationRailItem(
                                 selected = isSelected,
-                                onClick = { selectedTab = tab },
+                                onClick = { navigateToTab(tab) },
                                 icon = {
                                     Icon(
                                         imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
@@ -242,18 +291,18 @@ fun MashfiOnlineApp() {
                     } else {
                         when (selectedTab) {
                             AppTab.HOME -> HomeScreen(
-                                onOpenWebPortal = { selectedTab = AppTab.WEB },
+                                onOpenWebPortal = { navigateToTab(AppTab.WEB) },
                                 onApplyPackage = { pkg ->
                                     preselectedPackage = pkg
-                                    selectedTab = AppTab.APPLY
+                                    navigateToTab(AppTab.APPLY)
                                 },
                                 onOpenRolePortal = { role ->
                                     if (role == UserPortalRole.ADMIN) {
                                         viewModel.selectRolePortal(UserPortalRole.ADMIN)
-                                        selectedTab = AppTab.ADMIN
+                                        navigateToTab(AppTab.ADMIN)
                                     } else {
                                         viewModel.selectRolePortal(role)
-                                        selectedTab = AppTab.PORTAL
+                                        navigateToTab(AppTab.PORTAL)
                                     }
                                 },
                             )
@@ -285,6 +334,7 @@ fun MashfiOnlineApp() {
                                 if (user == null || uiState.activeRole == UserPortalRole.NONE) {
                                     PortalHubScreen(
                                         currentUser = user,
+                                        isOwnerGoogleUser = uiState.isOwnerGoogleUser,
                                         onAuthSuccess = {
                                             currentUser = Firebase.auth.currentUser
                                             viewModel.syncGoogleUser(currentUser)
@@ -294,7 +344,7 @@ fun MashfiOnlineApp() {
                                             viewModel.logoutPortalRole()
                                         },
                                         onSelectRole = { role -> viewModel.selectRolePortal(role) },
-                                        onOpenWebPortal = { selectedTab = AppTab.WEB },
+                                        onOpenWebPortal = { navigateToTab(AppTab.WEB) },
                                         onOpenAiAssistant = { showAiAssistant = true },
                                     )
                                 } else {
@@ -303,8 +353,11 @@ fun MashfiOnlineApp() {
                                             uiState = uiState,
                                             onBack = { viewModel.logoutPortalRole() },
                                             onLoginAdmin = { u, p -> viewModel.loginAdmin(u, p) },
-                                            onCreateOperator = { c, n, ph, a, r, pw, done ->
-                                                viewModel.createOperator(c, n, ph, a, r, pw, done)
+                                            onCreateOperator = { c, em, n, ph, a, r, pw, done ->
+                                                viewModel.createOperator(c, em, n, ph, a, r, pw, done)
+                                            },
+                                            onUpdateOperatorEmail = { c, em, done ->
+                                                viewModel.updateOperatorEmail(c, em, done)
                                             },
                                             onToggleOperator = { viewModel.toggleOperatorActive(it) },
                                             onResetOperatorPassword = { c, pw, done ->
@@ -333,7 +386,18 @@ fun MashfiOnlineApp() {
                                         UserPortalRole.OPERATOR -> OperatorPanelScreen(
                                             uiState = uiState,
                                             currentUid = user.uid,
+                                            currentUserEmail = user.email.orEmpty(),
+                                            isEmailVerified = user.isEmailVerified,
                                             onBack = { viewModel.logoutPortalRole() },
+                                            onAutoLoginByEmail = { uid ->
+                                                viewModel.autoLoginOperatorByEmail(uid)
+                                            },
+                                            onSwitchAccount = {
+                                                signOutGoogle(credentialManager, scope) {
+                                                    currentUser = null
+                                                    viewModel.logoutPortalRole()
+                                                }
+                                            },
                                             onLoginOperator = { code, pw, uid ->
                                                 viewModel.loginOperator(code, pw, uid)
                                             },
@@ -368,9 +432,10 @@ fun MashfiOnlineApp() {
 
                             AppTab.ADMIN -> {
                                 val user = currentUser
-                                if (user == null) {
+                                if (user == null || !uiState.isOwnerGoogleUser) {
                                     PortalHubScreen(
-                                        currentUser = null,
+                                        currentUser = user,
+                                        isOwnerGoogleUser = uiState.isOwnerGoogleUser,
                                         onAuthSuccess = {
                                             currentUser = Firebase.auth.currentUser
                                             viewModel.syncGoogleUser(currentUser)
@@ -381,21 +446,23 @@ fun MashfiOnlineApp() {
                                         },
                                         onSelectRole = { role ->
                                             viewModel.selectRolePortal(role)
-                                            if (role != UserPortalRole.ADMIN) selectedTab = AppTab.PORTAL
+                                            if (role != UserPortalRole.ADMIN) navigateToTab(AppTab.PORTAL)
                                         },
-                                        onOpenWebPortal = { selectedTab = AppTab.WEB },
+                                        onOpenWebPortal = { navigateToTab(AppTab.WEB) },
                                         onOpenAiAssistant = { showAiAssistant = true },
                                     )
                                 } else {
                                     AdminPanelScreen(
                                         uiState = uiState,
                                         onBack = {
-                                            viewModel.logoutPortalRole()
-                                            selectedTab = AppTab.HOME
+                                            navigateBackStep()
                                         },
                                         onLoginAdmin = { u, p -> viewModel.loginAdmin(u, p) },
-                                        onCreateOperator = { c, n, ph, a, r, pw, done ->
-                                            viewModel.createOperator(c, n, ph, a, r, pw, done)
+                                        onCreateOperator = { c, em, n, ph, a, r, pw, done ->
+                                            viewModel.createOperator(c, em, n, ph, a, r, pw, done)
+                                        },
+                                        onUpdateOperatorEmail = { c, em, done ->
+                                            viewModel.updateOperatorEmail(c, em, done)
                                         },
                                         onToggleOperator = { viewModel.toggleOperatorActive(it) },
                                         onResetOperatorPassword = { c, pw, done ->

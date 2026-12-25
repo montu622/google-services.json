@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PhonelinkErase
 import androidx.compose.material.icons.filled.Save
@@ -87,7 +88,8 @@ fun OperatorManagerTab(
     operators: List<OperatorAccount>,
     transactions: List<LedgerTransaction>,
     isBusy: Boolean,
-    onCreateOperator: (String, String, String, String, String, String, () -> Unit) -> Unit,
+    onCreateOperator: (String, String, String, String, String, String, String, () -> Unit) -> Unit,
+    onUpdateEmail: (String, String, () -> Unit) -> Unit,
     onToggleActive: (OperatorAccount) -> Unit,
     onResetPassword: (String, String, () -> Unit) -> Unit,
     onUnbindDevice: (OperatorAccount) -> Unit,
@@ -95,9 +97,11 @@ fun OperatorManagerTab(
 ) {
     var showCreateForm by remember { mutableStateOf(false) }
     var resetTarget by remember { mutableStateOf<OperatorAccount?>(null) }
+    var emailTarget by remember { mutableStateOf<OperatorAccount?>(null) }
 
     if (showCreateForm) {
         var code by remember { mutableStateOf("OP10${operators.size + 1}") }
+        var email by remember { mutableStateOf("") }
         var name by remember { mutableStateOf("") }
         var phone by remember { mutableStateOf("") }
         var area by remember { mutableStateOf("") }
@@ -161,6 +165,18 @@ fun OperatorManagerTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("operator_create_code_input"),
+                        )
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = { email = it },
+                            label = { Text("কর্মচারীর জিমেইল *") },
+                            placeholder = { Text("যেমন: asad@gmail.com") },
+                            supportingText = { Text("কর্মচারী নিজের এই জিমেইল দিয়েই লগইন করতে পারবে") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("operator_create_email_input"),
                         )
                         OutlinedTextField(
                             value = name,
@@ -231,8 +247,11 @@ fun OperatorManagerTab(
                         Spacer(modifier = Modifier.height(4.dp))
                         Button(
                             onClick = {
+                                val cleanEmail = email.trim()
                                 when {
                                     code.trim().length < 3 -> localError = "অপারেটর আইডি কমপক্ষে ৩ অক্ষরের দিন।"
+                                    !cleanEmail.contains("@") || !cleanEmail.contains(".") || cleanEmail.contains(" ") ->
+                                        localError = "কর্মচারীর সঠিক জিমেইল অ্যাড্রেস লিখুন (যেমন: asad@gmail.com)।"
                                     name.trim().length < 2 -> localError = "কর্মচারীর নাম লিখুন।"
                                     phone.trim().length < 6 -> localError = "সঠিক মোবাইল নম্বর লিখুন।"
                                     area.trim().isEmpty() -> localError = "এলাকার নাম লিখুন।"
@@ -240,7 +259,7 @@ fun OperatorManagerTab(
                                     password.length < 4 -> localError = "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।"
                                     else -> {
                                         localError = null
-                                        onCreateOperator(code, name, phone, area, roleTitle, password) {
+                                        onCreateOperator(code, cleanEmail, name, phone, area, roleTitle, password) {
                                             showCreateForm = false
                                         }
                                     }
@@ -337,6 +356,11 @@ fun OperatorManagerTab(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                Text(
+                                    text = if (op.email.isNotBlank()) "জিমেইল: ${op.email}" else "জিমেইল যুক্ত নেই (ইমেইল আইকনে চাপুন)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (op.email.isNotBlank()) MaterialTheme.colorScheme.primary else BdRedPrimary,
+                                )
                             }
                             StatusPill(
                                 text = if (op.active) "সক্রিয়" else "বন্ধ",
@@ -375,6 +399,13 @@ fun OperatorManagerTab(
                                     imageVector = if (op.active) Icons.Filled.ToggleOn else Icons.Filled.ToggleOff,
                                     contentDescription = "সক্রিয়/বন্ধ",
                                     tint = if (op.active) BdGreenPrimary else BdRedPrimary,
+                                )
+                            }
+                            IconButton(onClick = { emailTarget = op }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Email,
+                                    contentDescription = "জিমেইল যুক্ত বা পরিবর্তন করুন",
+                                    tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
                             IconButton(onClick = { resetTarget = op }) {
@@ -447,6 +478,62 @@ fun OperatorManagerTab(
             },
             dismissButton = {
                 TextButton(onClick = { resetTarget = null }) { Text("বাতিল") }
+            },
+        )
+    }
+
+    emailTarget?.let { target ->
+        var newEmail by remember { mutableStateOf(target.email) }
+        var emailErr by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { emailTarget = null },
+            title = { Text("${target.operatorCode} এর জিমেইল") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "কর্মচারীর নিজের জিমেইল দিন—ওই জিমেইল দিয়ে অ্যাপে ঢুকলেই সরাসরি অপারেটর প্যানেল খুলবে।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = newEmail,
+                        onValueChange = { newEmail = it },
+                        label = { Text("কর্মচারীর জিমেইল *") },
+                        placeholder = { Text("যেমন: asad@gmail.com") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (!emailErr.isNullOrBlank()) {
+                        Text(
+                            text = emailErr ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = newEmail.trim()
+                        if (!cleaned.contains("@") || !cleaned.contains(".") || cleaned.contains(" ")) {
+                            emailErr = "সঠিক জিমেইল অ্যাড্রেস লিখুন।"
+                        } else {
+                            emailErr = null
+                            onUpdateEmail(target.operatorCode, cleaned) { emailTarget = null }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BdGreenPrimary,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text("সেভ করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { emailTarget = null }) { Text("বাতিল") }
             },
         )
     }

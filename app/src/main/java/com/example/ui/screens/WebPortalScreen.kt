@@ -5,7 +5,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -57,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +80,17 @@ import com.example.ui.theme.BdRedPrimary
 private const val DESKTOP_USER_AGENT =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
+private fun destroyWebViewSafely(view: WebView?) {
+    if (view == null) return
+    try {
+        view.stopLoading()
+        view.webChromeClient = null
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.destroy()
+    } catch (_: Exception) {
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebPortalScreen(
@@ -84,6 +99,9 @@ fun WebPortalScreen(
 ) {
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewKey by remember { mutableIntStateOf(0) }
+    var startUrl by remember(homeUrl) { mutableStateOf(homeUrl) }
+    var rendererCrashed by remember { mutableStateOf(false) }
     var currentUrl by remember(homeUrl) { mutableStateOf(homeUrl) }
     var loadProgress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
@@ -94,6 +112,20 @@ fun WebPortalScreen(
     var showUrlDialog by remember { mutableStateOf(false) }
     var urlInput by remember(homeUrl) { mutableStateOf(homeUrl) }
     var fileUploadCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+
+    val recreateWebView: (String) -> Unit = { targetUrl ->
+        pageError = null
+        currentUrl = targetUrl
+        startUrl = targetUrl
+        isLoading = true
+        loadProgress = 0
+        canGoBack = false
+        canGoForward = false
+        rendererCrashed = false
+        destroyWebViewSafely(webViewRef)
+        webViewRef = null
+        webViewKey++
+    }
 
     val fileChooserLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -112,6 +144,8 @@ fun WebPortalScreen(
             fileUploadCallback?.onReceiveValue(null)
             fileUploadCallback = null
             CookieManager.getInstance().flush()
+            destroyWebViewSafely(webViewRef)
+            webViewRef = null
         }
     }
 
@@ -225,8 +259,12 @@ fun WebPortalScreen(
                     }
                     IconButton(
                         onClick = {
-                            pageError = null
-                            webViewRef?.loadUrl(homeUrl)
+                            if (rendererCrashed || webViewRef == null) {
+                                recreateWebView(homeUrl)
+                            } else {
+                                pageError = null
+                                webViewRef?.loadUrl(homeUrl)
+                            }
                         },
                         modifier = Modifier.testTag("web_home_btn"),
                     ) {
@@ -238,8 +276,12 @@ fun WebPortalScreen(
                     }
                     IconButton(
                         onClick = {
-                            pageError = null
-                            webViewRef?.reload()
+                            if (rendererCrashed || webViewRef == null) {
+                                recreateWebView(currentUrl)
+                            } else {
+                                pageError = null
+                                webViewRef?.reload()
+                            }
                         },
                         modifier = Modifier.testTag("web_reload_btn"),
                     ) {
@@ -288,129 +330,168 @@ fun WebPortalScreen(
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("web_portal_webview"),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        val cm = CookieManager.getInstance()
-                        cm.setAcceptCookie(true)
-                        cm.setAcceptThirdPartyCookies(this, true)
+            if (!rendererCrashed) {
+                key(webViewKey) {
+                    AndroidView(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("web_portal_webview"),
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                val cm = CookieManager.getInstance()
+                                cm.setAcceptCookie(true)
+                                cm.setAcceptThirdPartyCookies(this, true)
 
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            javaScriptCanOpenWindowsAutomatically = true
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
-                            setSupportZoom(true)
-                            builtInZoomControls = true
-                            displayZoomControls = false
-                            cacheMode = WebSettings.LOAD_DEFAULT
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                            allowFileAccess = true
-                        }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+                                }
 
-                        setDownloadListener { url, _, _, _, _ ->
-                            try {
-                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            } catch (_: Exception) {
-                                Toast.makeText(ctx, "ডাউনলোড শুরু করা যায়নি", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                loadProgress = newProgress
-                                isLoading = newProgress < 100
-                            }
-
-                            override fun onShowFileChooser(
-                                webView: WebView?,
-                                filePathCallback: ValueCallback<Array<Uri>>?,
-                                fileChooserParams: FileChooserParams?,
-                            ): Boolean {
-                                fileUploadCallback?.onReceiveValue(null)
-                                fileUploadCallback = filePathCallback
-                                return try {
-                                    val intent = fileChooserParams?.createIntent()
-                                    if (intent != null) {
-                                        fileChooserLauncher.launch(intent)
-                                        true
-                                    } else {
-                                        fileUploadCallback = null
-                                        false
+                                settings.apply {
+                                    javaScriptEnabled = true
+                                    domStorageEnabled = true
+                                    javaScriptCanOpenWindowsAutomatically = true
+                                    useWideViewPort = true
+                                    loadWithOverviewMode = true
+                                    setSupportZoom(true)
+                                    builtInZoomControls = true
+                                    displayZoomControls = false
+                                    cacheMode = WebSettings.LOAD_DEFAULT
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                    allowFileAccess = true
+                                    if (desktopMode) {
+                                        userAgentString = DESKTOP_USER_AGENT
                                     }
-                                } catch (_: Exception) {
-                                    fileUploadCallback = null
-                                    false
                                 }
-                            }
-                        }
 
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                            ): Boolean {
-                                val uri = request?.url ?: return false
-                                val scheme = uri.scheme?.lowercase() ?: ""
-                                if (scheme == "http" || scheme == "https") {
-                                    return false
+                                setDownloadListener { url, _, _, _, _ ->
+                                    try {
+                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    } catch (_: Exception) {
+                                        Toast.makeText(ctx, "ডাউনলোড শুরু করা যায়নি", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
-                                return try {
-                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                                    true
-                                } catch (_: Exception) {
-                                    true
+
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                        if (rendererCrashed) return
+                                        loadProgress = newProgress
+                                        isLoading = newProgress < 100
+                                    }
+
+                                    override fun onShowFileChooser(
+                                        webView: WebView?,
+                                        filePathCallback: ValueCallback<Array<Uri>>?,
+                                        fileChooserParams: FileChooserParams?,
+                                    ): Boolean {
+                                        fileUploadCallback?.onReceiveValue(null)
+                                        fileUploadCallback = filePathCallback
+                                        return try {
+                                            val intent = fileChooserParams?.createIntent()
+                                            if (intent != null) {
+                                                fileChooserLauncher.launch(intent)
+                                                true
+                                            } else {
+                                                fileUploadCallback = null
+                                                false
+                                            }
+                                        } catch (_: Exception) {
+                                            fileUploadCallback = null
+                                            false
+                                        }
+                                    }
                                 }
-                            }
 
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                if (url != null) currentUrl = url
-                                isLoading = true
-                                pageError = null
-                                canGoBack = view?.canGoBack() == true
-                                canGoForward = view?.canGoForward() == true
-                            }
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                    ): Boolean {
+                                        val uri = request?.url ?: return false
+                                        val scheme = uri.scheme?.lowercase() ?: ""
+                                        if (scheme == "http" || scheme == "https") {
+                                            return false
+                                        }
+                                        return try {
+                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                            true
+                                        } catch (_: Exception) {
+                                            true
+                                        }
+                                    }
 
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                if (url != null) currentUrl = url
-                                isLoading = false
-                                canGoBack = view?.canGoBack() == true
-                                canGoForward = view?.canGoForward() == true
-                                CookieManager.getInstance().flush()
-                            }
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                        if (rendererCrashed) return
+                                        if (url != null) currentUrl = url
+                                        isLoading = true
+                                        pageError = null
+                                        canGoBack = view?.canGoBack() == true
+                                        canGoForward = view?.canGoForward() == true
+                                    }
 
-                            override fun onReceivedError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                error: WebResourceError?,
-                            ) {
-                                if (request?.isForMainFrame == true) {
-                                    isLoading = false
-                                    pageError = error?.description?.toString()
-                                        ?: "ওয়েব পোর্টাল লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।"
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        if (rendererCrashed) return
+                                        if (url != null) currentUrl = url
+                                        isLoading = false
+                                        canGoBack = view?.canGoBack() == true
+                                        canGoForward = view?.canGoForward() == true
+                                        CookieManager.getInstance().flush()
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?,
+                                    ) {
+                                        if (rendererCrashed) return
+                                        if (request?.isForMainFrame == true) {
+                                            isLoading = false
+                                            pageError = error?.description?.toString()
+                                                ?: "ওয়েব পোর্টাল লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।"
+                                        }
+                                    }
+
+                                    override fun onReceivedSslError(
+                                        view: WebView?,
+                                        handler: SslErrorHandler?,
+                                        error: SslError?,
+                                    ) {
+                                        handler?.cancel()
+                                        if (rendererCrashed) return
+                                        isLoading = false
+                                        pageError = "নিরাপদ SSL সংযোগে সমস্যা হয়েছে। অনুগ্রহ করে বাহ্যিক ব্রাউজারে খুলুন।"
+                                    }
+
+                                    override fun onRenderProcessGone(
+                                        view: WebView?,
+                                        detail: RenderProcessGoneDetail?,
+                                    ): Boolean {
+                                        rendererCrashed = true
+                                        isLoading = false
+                                        canGoBack = false
+                                        canGoForward = false
+                                        pageError = "ওয়েব ব্রাউজারটি সাময়িকভাবে বন্ধ হয়ে গেছে। আবার চালু করতে নিচের বাটনে চাপুন।"
+                                        if (webViewRef === view) {
+                                            webViewRef = null
+                                        }
+                                        destroyWebViewSafely(view)
+                                        // Return true so Android keeps the app running instead of crashing it.
+                                        return true
+                                    }
                                 }
-                            }
 
-                            override fun onReceivedSslError(
-                                view: WebView?,
-                                handler: SslErrorHandler?,
-                                error: SslError?,
-                            ) {
-                                handler?.cancel()
-                                isLoading = false
-                                pageError = "নিরাপদ SSL সংযোগে সমস্যা হয়েছে। অনুগ্রহ করে বাহ্যিক ব্রাউজারে খুলুন।"
+                                webViewRef = this
+                                loadUrl(startUrl)
                             }
-                        }
-
-                        webViewRef = this
-                        loadUrl(homeUrl)
-                    }
-                },
-            )
+                        },
+                        onRelease = { view ->
+                            if (webViewRef === view) {
+                                webViewRef = null
+                            }
+                            destroyWebViewSafely(view)
+                        },
+                    )
+                }
+            }
 
             if (pageError != null) {
                 Surface(
@@ -446,8 +527,12 @@ fun WebPortalScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(
                                 onClick = {
-                                    pageError = null
-                                    webViewRef?.loadUrl(currentUrl)
+                                    if (rendererCrashed || webViewRef == null) {
+                                        recreateWebView(currentUrl)
+                                    } else {
+                                        pageError = null
+                                        webViewRef?.loadUrl(currentUrl)
+                                    }
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BdGreenPrimary,
@@ -497,9 +582,13 @@ fun WebPortalScreen(
                             trimmed.isNotBlank() -> "https://$trimmed"
                             else -> homeUrl
                         }
-                        pageError = null
-                        currentUrl = target
-                        webViewRef?.loadUrl(target)
+                        if (rendererCrashed || webViewRef == null) {
+                            recreateWebView(target)
+                        } else {
+                            pageError = null
+                            currentUrl = target
+                            webViewRef?.loadUrl(target)
+                        }
                         showUrlDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(

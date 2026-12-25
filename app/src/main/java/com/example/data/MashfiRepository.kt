@@ -267,6 +267,7 @@ class MashfiRepository(
 
     suspend fun createOperator(
         rawCode: String,
+        email: String,
         fullName: String,
         phone: String,
         area: String,
@@ -274,10 +275,14 @@ class MashfiRepository(
         password: String,
     ): Result<Unit> {
         val code = SecurityHasher.normalizeOperatorCode(rawCode)
+        val cleanEmail = email.trim().lowercase(java.util.Locale.US)
         val path = "operators/$code"
         return try {
             val uid = requireUserId()
             require(code.length in 3..24) { "অপারেটর আইডি ৩-২৪ অক্ষরের (A-Z, 0-9) হতে হবে।" }
+            require(cleanEmail.isNotEmpty() && cleanEmail.contains("@") && cleanEmail.contains(".") && !cleanEmail.contains(" ") && cleanEmail.length <= 120) {
+                "কর্মচারীর সঠিক জিমেইল অ্যাড্রেস লিখুন (যেমন: asad@gmail.com)।"
+            }
             require(fullName.trim().length in 2..80) { "কর্মচারীর নাম সঠিকভাবে লিখুন।" }
             require(phone.trim().length in 6..20) { "সঠিক মোবাইল নম্বর লিখুন।" }
             require(area.trim().length in 1..100) { "এলাকার নাম লিখুন।" }
@@ -293,6 +298,7 @@ class MashfiRepository(
             val payload = mapOf(
                 "userId" to uid,
                 "operatorCode" to code,
+                "email" to cleanEmail,
                 "fullName" to fullName.trim(),
                 "phone" to phone.trim(),
                 "area" to area.trim(),
@@ -310,6 +316,30 @@ class MashfiRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateOperatorEmail(operatorCode: String, newEmail: String): Result<Unit> {
+        val code = SecurityHasher.normalizeOperatorCode(operatorCode)
+        val cleanEmail = newEmail.trim().lowercase(java.util.Locale.US)
+        val path = "operators/$code"
+        return try {
+            requireUserId()
+            require(cleanEmail.isNotEmpty() && cleanEmail.contains("@") && cleanEmail.contains(".") && !cleanEmail.contains(" ") && cleanEmail.length <= 120) {
+                "সঠিক জিমেইল অ্যাড্রেস লিখুন (যেমন: asad@gmail.com)।"
+            }
+            db.collection("operators").document(code).update(
+                mapOf(
+                    "email" to cleanEmail,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -410,11 +440,49 @@ class MashfiRepository(
         }
     }
 
+    suspend fun autoLoginOperatorByEmail(): Result<OperatorAccount?> {
+        val path = "operators"
+        return try {
+            val user = auth.currentUser ?: return Result.failure(
+                IllegalStateException("অনুগ্রহ করে প্রথমে নিজের জিমেইল দিয়ে Google সাইন ইন করুন।"),
+            )
+            val emailLower = user.email?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+            if (emailLower.isBlank() || !user.isEmailVerified) {
+                return Result.success(null)
+            }
+            val querySnap = db.collection("operators")
+                .whereEqualTo("email", emailLower)
+                .limit(1)
+                .get()
+                .await()
+            val doc = querySnap.documents.firstOrNull() ?: return Result.success(null)
+            val op = doc.toObject(OperatorAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: return Result.success(null)
+            val code = op.operatorCode.ifBlank { doc.id }
+            if (!op.active) {
+                return Result.failure(IllegalStateException("এই অপারেটর আইডি ($code) বর্তমানে বন্ধ (Inactive) রয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।"))
+            }
+            if (op.assignedUid.isNotBlank() && op.assignedUid != user.uid) {
+                return Result.failure(IllegalStateException("এই জিমেইল/আইডি অন্য একটি ডিভাইসে যুক্ত রয়েছে। অ্যাডমিনকে ডিভাইস রিসেট করতে বলুন।"))
+            }
+            bindOperatorSession(code, op, user.uid)
+            Result.success(op.copy(operatorCode = code, assignedUid = user.uid))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun loginAsOperator(rawCode: String, password: String): Result<OperatorAccount> {
         val code = SecurityHasher.normalizeOperatorCode(rawCode)
         val path = "operators/$code"
         return try {
-            val uid = requireUserId()
+            val user = auth.currentUser
+                ?: throw IllegalStateException("অনুগ্রহ করে প্রথমে নিজের জিমেইল দিয়ে Google সাইন ইন করুন।")
+            val uid = user.uid
+            val currentEmail = user.email?.trim()?.lowercase(java.util.Locale.US).orEmpty()
             require(code.length in 3..24) { "সঠিক অপারেটর আইডি লিখুন।" }
             require(password.isNotBlank()) { "পাসওয়ার্ড লিখুন।" }
 
@@ -428,6 +496,12 @@ class MashfiRepository(
             if (!op.active) {
                 return Result.failure(IllegalStateException("এই অপারেটর আইডি বর্তমানে বন্ধ (Inactive) রয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।"))
             }
+            val linkedEmail = op.email.trim().lowercase(java.util.Locale.US)
+            if (linkedEmail.isNotBlank() && (!user.isEmailVerified || currentEmail != linkedEmail)) {
+                return Result.failure(
+                    IllegalStateException("এই অপারেটর আইডি ($code) শুধুমাত্র $linkedEmail জিমেইল দিয়ে লগইন করা যাবে।"),
+                )
+            }
             if (!SecurityHasher.verify(op.passwordSalt, op.passwordHash, password)) {
                 return Result.failure(IllegalArgumentException("ভুল পাসওয়ার্ড! আবার চেষ্টা করুন।"))
             }
@@ -435,44 +509,47 @@ class MashfiRepository(
                 return Result.failure(IllegalStateException("এই আইডি অন্য একটি ডিভাইসে যুক্ত রয়েছে। অ্যাডমিনকে ডিভাইস রিসেট করতে বলুন।"))
             }
 
-            // Bind employee UID to operator record
-            opRef.update(
-                mapOf(
-                    "assignedUid" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            ).await()
-
-            val sessRef = db.collection("operator_sessions").document(uid)
-            val sessSnap = sessRef.get().await()
-            if (!sessSnap.exists()) {
-                sessRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "operatorId" to code,
-                        "operatorName" to op.fullName,
-                        "active" to true,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
-            } else {
-                sessRef.update(
-                    mapOf(
-                        "operatorId" to code,
-                        "operatorName" to op.fullName,
-                        "active" to true,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
-            }
-
-            Result.success(op.copy(assignedUid = uid))
+            bindOperatorSession(code, op, uid)
+            Result.success(op.copy(operatorCode = code, assignedUid = uid))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun bindOperatorSession(code: String, op: OperatorAccount, uid: String) {
+        if (op.assignedUid != uid) {
+            db.collection("operators").document(code).update(
+                mapOf(
+                    "assignedUid" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+        }
+        val sessRef = db.collection("operator_sessions").document(uid)
+        val sessSnap = sessRef.get().await()
+        if (!sessSnap.exists()) {
+            sessRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "operatorId" to code,
+                    "operatorName" to op.fullName,
+                    "active" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+        } else {
+            sessRef.update(
+                mapOf(
+                    "operatorId" to code,
+                    "operatorName" to op.fullName,
+                    "active" to true,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
         }
     }
 

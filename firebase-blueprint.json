@@ -33,6 +33,7 @@
       "properties": {
         "userId": { "type": "string", "description": "Admin UID who created this operator." },
         "operatorCode": { "type": "string", "description": "Unique uppercase operator login ID (3-24 chars)." },
+        "email": { "type": "string", "description": "Optional lowercase verified Gmail address linked to this employee for direct Google Sign-In." },
         "fullName": { "type": "string", "description": "Employee full name." },
         "phone": { "type": "string", "description": "Employee mobile number." },
         "area": { "type": "string", "description": "Assigned coverage area." },

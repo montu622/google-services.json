@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,10 +23,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.MoneyOff
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -38,12 +42,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +82,11 @@ import com.example.ui.viewmodel.PortalUiState
 fun OperatorPanelScreen(
     uiState: PortalUiState,
     currentUid: String,
+    currentUserEmail: String,
+    isEmailVerified: Boolean,
     onBack: () -> Unit,
+    onAutoLoginByEmail: (String) -> Unit,
+    onSwitchAccount: () -> Unit,
     onLoginOperator: (String, String, String) -> Unit,
     onAddTransaction: (TxType, String, String, String, String, String, String, () -> Unit) -> Unit,
     onDeleteTransaction: (String) -> Unit,
@@ -87,6 +97,12 @@ fun OperatorPanelScreen(
     BackHandler { onBack() }
     val operator = uiState.currentOperator
 
+    LaunchedEffect(currentUid, currentUserEmail, isEmailVerified) {
+        if (operator == null && isEmailVerified && currentUserEmail.isNotBlank() && !uiState.operatorEmailChecked) {
+            onAutoLoginByEmail(currentUid)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -95,7 +111,7 @@ fun OperatorPanelScreen(
     ) {
         BangladeshFlagHeader(
             title = if (operator != null) "অপারেটর: ${operator.fullName}" else "অপারেটর লগইন",
-            subtitle = if (operator != null) "${operator.operatorCode} • ${operator.area}" else "কর্মচারী হিসাব ও কাজ প্যানেল",
+            subtitle = if (operator != null) "${operator.operatorCode} • ${operator.area}" else "কর্মচারী নিজের জিমেইল দিয়ে লগইন",
             trailing = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("operator_back_btn")) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "ফিরে যান", tint = Color.White)
@@ -117,9 +133,90 @@ fun OperatorPanelScreen(
                     .fillMaxSize()
                     .widthIn(max = 520.dp)
                     .imePadding(),
-                contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 96.dp),
+                contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.5.dp, BdGreenPrimary.copy(alpha = 0.45f)),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.Email,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "আপনার সাইন-ইন করা জিমেইল",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = currentUserEmail.ifBlank { "জিমেইল পাওয়া যায়নি" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = when {
+                                    uiState.isBusy && !uiState.operatorEmailChecked ->
+                                        "আপনার জিমেইলের সাথে যুক্ত অপারেটর আইডি যাচাই করা হচ্ছে..."
+                                    uiState.operatorEmailNotLinked ->
+                                        "এই জিমেইলটি এখনো কোনো অপারেটর আইডির সাথে যুক্ত করা হয়নি। অফিস কর্তৃপক্ষকে আপনার এই জিমেইলটি যুক্ত করে দিতে বলুন।"
+                                    else ->
+                                        "অফিস থেকে আপনার জিমেইল যুক্ত করা থাকলে সরাসরি অপারেটর প্যানেল খুলে যাবে।"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (uiState.operatorEmailNotLinked) BdRedPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = { onAutoLoginByEmail(currentUid) },
+                                    enabled = !uiState.isBusy,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BdGreenPrimary,
+                                        contentColor = Color.White,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("operator_email_recheck_btn"),
+                                ) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("আবার যাচাই")
+                                }
+                                OutlinedButton(
+                                    onClick = onSwitchAccount,
+                                    enabled = !uiState.isBusy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("operator_switch_gmail_btn"),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("অন্য জিমেইল")
+                                }
+                            }
+                        }
+                    }
+                }
                 if (savedOperators.isNotEmpty()) {
                     item {
                         Card(
@@ -221,7 +318,7 @@ fun OperatorPanelScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "অ্যাডমিন প্রদত্ত অপারেটর আইডি (যেমন: OP101) ও পাসওয়ার্ড দিয়ে লগইন করুন। আপনার সকল কাজ সরাসরি অ্যাডমিন প্যানেলে যুক্ত হবে।",
+                                text = "অফিস প্রদত্ত অপারেটর আইডি (যেমন: OP101) ও পাসওয়ার্ড দিয়ে লগইন করুন। আপনার সকল কাজ সরাসরি মূল অফিসে যুক্ত হবে।",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -306,6 +403,9 @@ fun OperatorPanelScreen(
             }
         } else {
             var selectedTab by remember { mutableIntStateOf(0) }
+            BackHandler(enabled = selectedTab != 0) {
+                selectedTab = 0
+            }
             val tabs = listOf(
                 "আমার হিসাব",
                 "অভিযোগ (${uiState.pendingComplaintCount})",

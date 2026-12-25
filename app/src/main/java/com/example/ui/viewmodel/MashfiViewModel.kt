@@ -35,6 +35,8 @@ data class PortalUiState(
     val adminConfig: AdminConfig? = null,
     val portalUrl: String = DEFAULT_PORTAL_URL,
     val currentOperator: OperatorAccount? = null,
+    val operatorEmailChecked: Boolean = false,
+    val operatorEmailNotLinked: Boolean = false,
     val activeCustomerId: String = "",
     val activeCustomerName: String = "",
     val activeCustomerPhone: String = "",
@@ -84,6 +86,8 @@ class MashfiViewModel(
                     isOwnerGoogleUser = false,
                     isAdminAuthenticated = false,
                     currentOperator = null,
+                    operatorEmailChecked = false,
+                    operatorEmailNotLinked = false,
                     activeRole = UserPortalRole.NONE,
                     operators = emptyList(),
                     transactions = emptyList(),
@@ -123,6 +127,8 @@ class MashfiViewModel(
                 activeRole = UserPortalRole.NONE,
                 isAdminAuthenticated = false,
                 currentOperator = null,
+                operatorEmailChecked = false,
+                operatorEmailNotLinked = false,
                 activeCustomerId = "",
                 operators = emptyList(),
                 transactions = emptyList(),
@@ -286,6 +292,7 @@ class MashfiViewModel(
 
     fun createOperator(
         code: String,
+        email: String,
         fullName: String,
         phone: String,
         area: String,
@@ -295,10 +302,10 @@ class MashfiViewModel(
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-            repository.createOperator(code, fullName, phone, area, roleTitle, password)
+            repository.createOperator(code, email, fullName, phone, area, roleTitle, password)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(isBusy = false, statusMessage = "নতুন অপারেটর আইডি তৈরি হয়েছে!")
+                        it.copy(isBusy = false, statusMessage = "নতুন অপারেটর আইডি ও জিমেইল যুক্ত হয়েছে!")
                     }
                     onCreated()
                 }
@@ -308,6 +315,23 @@ class MashfiViewModel(
                             isBusy = false,
                             errorMessage = friendlyFirestoreMessage(err, "অপারেটর তৈরি করা যায়নি।"),
                         )
+                    }
+                }
+        }
+    }
+
+    fun updateOperatorEmail(operatorCode: String, newEmail: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateOperatorEmail(operatorCode, newEmail)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(statusMessage = "$operatorCode এর জিমেইল আপডেট করা হয়েছে।")
+                    }
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(errorMessage = friendlyFirestoreMessage(err, "জিমেইল আপডেট করা যায়নি।"))
                     }
                 }
         }
@@ -386,6 +410,53 @@ class MashfiViewModel(
 
     // --- Operator Portal ---
 
+    fun autoLoginOperatorByEmail(currentUid: String) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    errorMessage = null,
+                    statusMessage = null,
+                    operatorEmailNotLinked = false,
+                )
+            }
+            repository.autoLoginOperatorByEmail()
+                .onSuccess { op ->
+                    if (op != null) {
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                currentOperator = op,
+                                operatorEmailChecked = true,
+                                operatorEmailNotLinked = false,
+                                activeRole = UserPortalRole.OPERATOR,
+                                statusMessage = "স্বাগতম, ${op.fullName} (${op.operatorCode})!",
+                            )
+                        }
+                        startOperatorListeners(currentUid)
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isBusy = false,
+                                operatorEmailChecked = true,
+                                operatorEmailNotLinked = true,
+                            )
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            operatorEmailChecked = true,
+                            operatorEmailNotLinked = false,
+                            errorMessage = friendlyFirestoreMessage(err, "জিমেইল দিয়ে অপারেটর লগইন ব্যর্থ হয়েছে।"),
+                        )
+                    }
+                }
+        }
+    }
+
     fun loginOperator(operatorCode: String, password: String, currentUid: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
@@ -395,6 +466,8 @@ class MashfiViewModel(
                         it.copy(
                             isBusy = false,
                             currentOperator = op,
+                            operatorEmailChecked = true,
+                            operatorEmailNotLinked = false,
                             activeRole = UserPortalRole.OPERATOR,
                             statusMessage = "স্বাগতম, ${op.fullName} (${op.operatorCode})!",
                         )

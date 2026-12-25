@@ -62,6 +62,7 @@ import com.google.firebase.auth.FirebaseUser
 @Composable
 fun PortalHubScreen(
     currentUser: FirebaseUser?,
+    isOwnerGoogleUser: Boolean = false,
     onAuthSuccess: () -> Unit,
     onSignedOut: () -> Unit,
     onSelectRole: (UserPortalRole) -> Unit,
@@ -81,11 +82,11 @@ fun PortalHubScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BangladeshFlagHeader(
-            title = "লগইন ও কন্ট্রোল প্যানেল",
+            title = "লগইন ও সেবা পোর্টাল",
             subtitle = if (currentUser != null) {
                 currentUser.email ?: "সংযুক্ত"
             } else {
-                "অ্যাডমিন • অপারেটর • গ্রাহক"
+                "অপারেটর • গ্রাহক"
             },
             trailing = if (currentUser != null) {
                 {
@@ -151,7 +152,7 @@ fun PortalHubScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "অ্যাডমিন প্যানেল, অপারেটর হিসাব এবং গ্রাহক অভিযোগ জমা দিতে প্রথমে Google দিয়ে সাইন ইন করুন।",
+                                text = "কর্মচারী (অপারেটর) ও গ্রাহকরা যার যার নিজের জিমেইল দিয়ে সাইন ইন করুন।",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -175,21 +176,23 @@ fun PortalHubScreen(
                     }
                 }
             } else {
-                item {
-                    RoleOptionCard(
-                        title = "অ্যাডমিন প্যানেল",
-                        subtitle = "অপারেটর আইডি তৈরি, সকল কর্মচারীর হিসাব, অভিযোগ, নতুন সংযোগ ও পাসওয়ার্ড পরিবর্তন",
-                        icon = Icons.Filled.AdminPanelSettings,
-                        accent = BdGreenPrimary,
-                        iconBg = BdGreenContainer,
-                        testTag = "portal_admin_card",
-                        onClick = { onSelectRole(UserPortalRole.ADMIN) },
-                    )
+                if (isOwnerGoogleUser) {
+                    item {
+                        RoleOptionCard(
+                            title = "মালিকানা কন্ট্রোল প্যানেল",
+                            subtitle = "অপারেটর পরিচালনা, সকল হিসাব, অভিযোগ ও নতুন সংযোগ নিয়ন্ত্রণ",
+                            icon = Icons.Filled.AdminPanelSettings,
+                            accent = BdGreenPrimary,
+                            iconBg = BdGreenContainer,
+                            testTag = "portal_admin_card",
+                            onClick = { onSelectRole(UserPortalRole.ADMIN) },
+                        )
+                    }
                 }
                 item {
                     RoleOptionCard(
                         title = "অপারেটর লগইন (কর্মচারী)",
-                        subtitle = "অ্যাডমিনের দেওয়া অপারেটর আইডি ও পাসওয়ার্ড দিয়ে লগইন করে হিসাব ও কাজ করুন",
+                        subtitle = "কর্মচারী নিজের জিমেইল দিয়েই সরাসরি প্রবেশ করুন (অথবা অপারেটর আইডি ও পাসওয়ার্ড দিয়ে)",
                         icon = Icons.Filled.Badge,
                         accent = BdRedPrimary,
                         iconBg = BdRedContainer,

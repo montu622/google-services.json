@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -74,6 +75,8 @@ fun MashfiAiAssistantScreen(
     val listState = rememberLazyListState()
     val isGenerating = state.responseState is AiResponseState.Loading ||
         state.responseState is AiResponseState.Streaming
+
+    BackHandler { onBack() }
 
     LaunchedEffect(state.messages.size, state.responseState) {
         val lastIdx = state.messages.size
