@@ -325,6 +325,9 @@ fun MashfiOnlineApp() {
                                             onSaveCredentials = { u, pw, url ->
                                                 viewModel.updateAdminCredentials(u, pw, url)
                                             },
+                                            onResetCredentials = { u, pw, done ->
+                                                viewModel.resetAdminPasswordAsOwner(u, pw, done)
+                                            },
                                         )
 
                                         UserPortalRole.OPERATOR -> OperatorPanelScreen(
@@ -412,6 +415,9 @@ fun MashfiOnlineApp() {
                                         },
                                         onSaveCredentials = { u, pw, url ->
                                             viewModel.updateAdminCredentials(u, pw, url)
+                                        },
+                                        onResetCredentials = { u, pw, done ->
+                                            viewModel.resetAdminPasswordAsOwner(u, pw, done)
                                         },
                                     )
                                 }

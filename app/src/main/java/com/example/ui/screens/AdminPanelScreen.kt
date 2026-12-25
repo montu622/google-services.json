@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,6 +42,7 @@ import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,6 +90,7 @@ fun AdminPanelScreen(
     onUpdateComplaint: (String, ComplaintStatus, String, String, () -> Unit) -> Unit,
     onUpdateRequest: (String, ConnectionStatus, String, String, () -> Unit) -> Unit,
     onSaveCredentials: (String, String, String) -> Unit,
+    onResetCredentials: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     BackHandler { onBack() }
@@ -116,9 +119,11 @@ fun AdminPanelScreen(
             AdminLoginForm(
                 isOwnerGoogleUser = uiState.isOwnerGoogleUser,
                 hasExistingConfig = uiState.adminConfig != null,
+                savedUsername = uiState.adminConfig?.adminUsername ?: DEFAULT_ADMIN_USERNAME,
                 isBusy = uiState.isBusy,
                 errorMessage = uiState.errorMessage,
                 onLogin = onLoginAdmin,
+                onResetCredentials = onResetCredentials,
             )
         } else {
             var selectedTab by remember { mutableIntStateOf(0) }
@@ -212,13 +217,16 @@ fun AdminPanelScreen(
 private fun AdminLoginForm(
     isOwnerGoogleUser: Boolean,
     hasExistingConfig: Boolean,
+    savedUsername: String,
     isBusy: Boolean,
     errorMessage: String?,
     onLogin: (String, String) -> Unit,
+    onResetCredentials: (String, String, () -> Unit) -> Unit,
 ) {
-    var username by remember { mutableStateOf("") }
+    var username by remember(savedUsername) { mutableStateOf(if (hasExistingConfig) savedUsername else "") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -341,9 +349,122 @@ private fun AdminLoginForm(
                             Text("অ্যাডমিন প্যানেলে প্রবেশ করুন")
                         }
                     }
+
+                    if (isOwnerGoogleUser) {
+                        TextButton(
+                            onClick = { showResetDialog = true },
+                            enabled = !isBusy,
+                            modifier = Modifier.testTag("admin_forgot_password_btn"),
+                        ) {
+                            Text(
+                                text = "পাসওয়ার্ড ভুলে গেছেন? নতুন পাসওয়ার্ড সেট করুন",
+                                color = BdRedPrimary,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showResetDialog) {
+        var resetUsername by remember { mutableStateOf(savedUsername.ifBlank { DEFAULT_ADMIN_USERNAME }) }
+        var resetPass by remember { mutableStateOf("") }
+        var resetConfirm by remember { mutableStateOf("") }
+        var showResetPass by remember { mutableStateOf(false) }
+        var localResetError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) showResetDialog = false },
+            title = { Text("অ্যাডমিন পাসওয়ার্ড রিসেট") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "আপনার ভেরিফায়েড মালিক অ্যাকাউন্ট ($OWNER_EMAIL) দিয়ে নতুন ইউজারনেম ও পাসওয়ার্ড সেট করুন।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = resetUsername,
+                        onValueChange = { resetUsername = it },
+                        label = { Text("নতুন অ্যাডমিন ইউজারনেম") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_reset_username_input"),
+                    )
+                    OutlinedTextField(
+                        value = resetPass,
+                        onValueChange = { resetPass = it },
+                        label = { Text("নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)") },
+                        singleLine = true,
+                        visualTransformation = if (showResetPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showResetPass = !showResetPass }) {
+                                Icon(
+                                    imageVector = if (showResetPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = "পাসওয়ার্ড দেখুন",
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_reset_password_input"),
+                    )
+                    OutlinedTextField(
+                        value = resetConfirm,
+                        onValueChange = { resetConfirm = it },
+                        label = { Text("পাসওয়ার্ড আবার লিখুন") },
+                        singleLine = true,
+                        visualTransformation = if (showResetPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_reset_confirm_input"),
+                    )
+                    if (!localResetError.isNullOrBlank()) {
+                        Text(
+                            text = localResetError ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BdRedPrimary,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        when {
+                            resetUsername.trim().length < 3 ->
+                                localResetError = "ইউজারনেম কমপক্ষে ৩ অক্ষরের হতে হবে।"
+                            resetPass.length < 6 ->
+                                localResetError = "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।"
+                            resetPass != resetConfirm ->
+                                localResetError = "দুইটি পাসওয়ার্ড মেলেনি!"
+                            else -> {
+                                localResetError = null
+                                onResetCredentials(resetUsername, resetPass) {
+                                    showResetDialog = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                    modifier = Modifier.testTag("admin_reset_submit_btn"),
+                ) {
+                    Text("সেট করে প্রবেশ করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showResetDialog = false },
+                    enabled = !isBusy,
+                ) {
+                    Text("বাতিল")
+                }
+            },
+        )
     }
 }
 

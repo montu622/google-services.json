@@ -241,6 +241,49 @@ class MashfiViewModel(
         }
     }
 
+    fun resetAdminPasswordAsOwner(
+        newUsername: String,
+        newPassword: String,
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            val reg = repository.ensureAdminRegistered()
+            if (reg.getOrNull() != true) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = "শুধুমাত্র অনুমোদিত অ্যাডমিন Google অ্যাকাউন্ট ($OWNER_EMAIL) পাসওয়ার্ড রিসেট করতে পারবেন।",
+                    )
+                }
+                return@launch
+            }
+            repository.resetAdminCredentialsByOwner(newUsername, newPassword)
+                .onSuccess { cfg ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            isAdminAuthenticated = true,
+                            activeRole = UserPortalRole.ADMIN,
+                            adminConfig = cfg,
+                            portalUrl = cfg.portalUrl.ifBlank { DEFAULT_PORTAL_URL },
+                            statusMessage = "নতুন অ্যাডমিন ইউজারনেম ও পাসওয়ার্ড সেট হয়েছে!",
+                        )
+                    }
+                    startAdminListeners()
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = friendlyFirestoreMessage(err, "পাসওয়ার্ড রিসেট করা যায়নি।"),
+                        )
+                    }
+                }
+        }
+    }
+
     fun createOperator(
         code: String,
         fullName: String,

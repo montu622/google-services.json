@@ -185,6 +185,65 @@ class MashfiRepository(
         }
     }
 
+    suspend fun resetAdminCredentialsByOwner(
+        newUsername: String,
+        newPassword: String,
+    ): Result<AdminConfig> {
+        val cleanUser = newUsername.trim()
+        val path = "admin_config/primary"
+        return try {
+            val uid = requireUserId()
+            require(isOwnerEmailCurrent()) {
+                "শুধুমাত্র মালিকের ভেরিফায়েড Google অ্যাকাউন্ট ($OWNER_EMAIL) পাসওয়ার্ড রিসেট করতে পারবেন।"
+            }
+            require(cleanUser.length in 3..40) { "ইউজারনেম ৩ থেকে ৪০ অক্ষরের হতে হবে।" }
+            require(newPassword.length >= 6) { "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" }
+
+            val salt = SecurityHasher.generateSaltHex()
+            val hash = SecurityHasher.sha256Hex(salt, newPassword)
+            val docRef = db.collection("admin_config").document("primary")
+            val existing = docRef.get().await()
+            val portalUrl = if (existing.exists()) {
+                existing.getString("portalUrl").orEmpty().ifBlank { DEFAULT_PORTAL_URL }
+            } else {
+                DEFAULT_PORTAL_URL
+            }
+            if (existing.exists()) {
+                docRef.update(
+                    mapOf(
+                        "userId" to uid,
+                        "adminUsername" to cleanUser,
+                        "passwordSalt" to salt,
+                        "passwordHash" to hash,
+                        "portalUrl" to portalUrl,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "adminUsername" to cleanUser,
+                        "passwordSalt" to salt,
+                        "passwordHash" to hash,
+                        "portalUrl" to portalUrl,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            }
+            val saved = docRef.get().await()
+                .toObject(AdminConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: AdminConfig(userId = uid, adminUsername = cleanUser, portalUrl = portalUrl)
+            Result.success(saved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- Operators Management (Admin) & Operator Login ---
 
     fun observeOperators(): Flow<List<OperatorAccount>> = flow {
