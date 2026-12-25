@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -231,8 +234,9 @@ private fun AdminLoginForm(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .widthIn(max = 520.dp),
-        contentPadding = PaddingValues(18.dp),
+            .widthIn(max = 520.dp)
+            .imePadding(),
+        contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
@@ -379,7 +383,12 @@ private fun AdminLoginForm(
             onDismissRequest = { if (!isBusy) showResetDialog = false },
             title = { Text("অ্যাডমিন পাসওয়ার্ড রিসেট") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
                         text = "আপনার ভেরিফায়েড মালিক অ্যাকাউন্ট ($OWNER_EMAIL) দিয়ে নতুন ইউজারনেম ও পাসওয়ার্ড সেট করুন।",
                         style = MaterialTheme.typography.bodySmall,

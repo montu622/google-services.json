@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
@@ -93,7 +95,7 @@ fun OperatorManagerTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -226,23 +228,36 @@ fun OperatorManagerTab(
         var area by remember { mutableStateOf("") }
         var roleTitle by remember { mutableStateOf("কালেক্টর ও টেকনিশিয়ান") }
         var password by remember { mutableStateOf("") }
+        var showPass by remember { mutableStateOf(false) }
+        var localError by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
+            onDismissRequest = { if (!isBusy) showCreateDialog = false },
             title = { Text("নতুন অপারেটর তৈরি করুন") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it },
                         label = { Text("অপারেটর আইডি (যেমন: OP101)") },
                         singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("operator_create_code_input"),
                     )
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
                         label = { Text("কর্মচারীর নাম") },
                         singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("operator_create_name_input"),
                     )
                     OutlinedTextField(
                         value = phone,
@@ -250,49 +265,92 @@ fun OperatorManagerTab(
                         label = { Text("মোবাইল নম্বর") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("operator_create_phone_input"),
                     )
                     OutlinedTextField(
                         value = area,
                         onValueChange = { area = it },
                         label = { Text("দায়িত্বপ্রাপ্ত এলাকা") },
                         singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("operator_create_area_input"),
                     )
                     OutlinedTextField(
                         value = roleTitle,
                         onValueChange = { roleTitle = it },
                         label = { Text("পদবি") },
                         singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("operator_create_role_input"),
                     )
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
                         label = { Text("লগইন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)") },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPass = !showPass }) {
+                                Icon(
+                                    imageVector = if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = "পাসওয়ার্ড দেখুন",
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("operator_create_password_input"),
                     )
+                    if (!localError.isNullOrBlank()) {
+                        Text(
+                            text = localError ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BdRedPrimary,
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onCreateOperator(code, name, phone, area, roleTitle, password) {
-                            showCreateDialog = false
+                        when {
+                            code.trim().length < 3 -> localError = "অপারেটর আইডি কমপক্ষে ৩ অক্ষরের দিন।"
+                            name.trim().length < 2 -> localError = "কর্মচারীর নাম লিখুন।"
+                            phone.trim().length < 6 -> localError = "সঠিক মোবাইল নম্বর লিখুন।"
+                            area.trim().isEmpty() -> localError = "দায়িত্বপ্রাপ্ত এলাকার নাম লিখুন।"
+                            roleTitle.trim().length < 2 -> localError = "পদবি লিখুন।"
+                            password.length < 4 -> localError = "পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।"
+                            else -> {
+                                localError = null
+                                onCreateOperator(code, name, phone, area, roleTitle, password) {
+                                    showCreateDialog = false
+                                }
+                            }
                         }
                     },
                     enabled = !isBusy,
                     colors = ButtonDefaults.buttonColors(containerColor = BdGreenPrimary),
+                    modifier = Modifier.testTag("operator_create_submit_btn"),
                 ) {
                     Text("তৈরি করুন")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("বাতিল") }
+                TextButton(
+                    onClick = { showCreateDialog = false },
+                    enabled = !isBusy,
+                ) { Text("বাতিল") }
             },
         )
     }
 
     resetTarget?.let { target ->
         var newPass by remember { mutableStateOf("") }
+        var showPass by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { resetTarget = null },
             title = { Text("${target.operatorCode} পাসওয়ার্ড রিসেট") },
@@ -302,7 +360,15 @@ fun OperatorManagerTab(
                     onValueChange = { newPass = it },
                     label = { Text("নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)") },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPass = !showPass }) {
+                            Icon(
+                                imageVector = if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = "পাসওয়ার্ড দেখুন",
+                            )
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -477,8 +543,16 @@ fun LedgerTab(
             onDismissRequest = { showAddDialog = false },
             title = { Text("নতুন হিসাব এন্ট্রি") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         TxType.entries.forEach { t ->
                             FilterChip(
                                 selected = txType == t,
@@ -517,30 +591,35 @@ fun LedgerTab(
                         label = { Text("টাকার পরিমাণ (৳) *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = customerId,
                         onValueChange = { customerId = it },
                         label = { Text("গ্রাহক আইডি (ঐচ্ছিক)") },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = customerName,
                         onValueChange = { customerName = it },
                         label = { Text("গ্রাহক / খাতের নাম (ঐচ্ছিক)") },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = monthLabel,
                         onValueChange = { monthLabel = it },
                         label = { Text("মাস") },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = note,
                         onValueChange = { note = it },
                         label = { Text("মন্তব্য / রসিদ নোট") },
                         maxLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             },
@@ -675,7 +754,12 @@ fun ComplaintsManagementTab(
             onDismissRequest = { editTicket = null },
             title = { Text("অভিযোগ আপডেট (${ticket.customerId})") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -693,12 +777,14 @@ fun ComplaintsManagementTab(
                         onValueChange = { assignedOp = it },
                         label = { Text("দায়িত্বপ্রাপ্ত অপারেটর আইডি") },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = note,
                         onValueChange = { note = it },
                         label = { Text("সমাধান মন্তব্য") },
                         minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             },
@@ -839,7 +925,12 @@ fun ConnectionRequestsTab(
             onDismissRequest = { editReq = null },
             title = { Text("সংযোগ আবেদন আপডেট") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -857,12 +948,14 @@ fun ConnectionRequestsTab(
                         onValueChange = { assignedOp = it },
                         label = { Text("অপারেটর আইডি") },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = note,
                         onValueChange = { note = it },
                         label = { Text("মন্তব্য") },
                         minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             },
@@ -899,8 +992,10 @@ fun AdminSettingsTab(
     var localError by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
