@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,12 +43,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.InternetPackage
 import com.example.data.MashfiCatalog
@@ -66,17 +65,6 @@ fun HomeScreen(
     onOpenRolePortal: (UserPortalRole) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_hero_isp)
-    } else {
-        null
-    }
-    val ownerPreviewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_owner_montu)
-    } else {
-        null
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -90,7 +78,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Hero Banner Card with owner photo logo above title & red WiFi badge on the right
+            // Hero Banner Card with owner photo logo above title & red WiFi logo on the right side
             item {
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
@@ -100,13 +88,11 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 212.dp),
+                            .heightIn(min = 216.dp),
                     ) {
-                        AsyncImage(
-                            model = R.drawable.img_hero_isp,
+                        Image(
+                            painter = painterResource(R.drawable.img_hero_isp),
                             contentDescription = "মাশফি অনলাইন হাই-স্পিড ফাইবার নেটওয়ার্ক ব্যানার",
-                            placeholder = previewPainter,
-                            error = previewPainter,
                             modifier = Modifier.matchParentSize(),
                             contentScale = ContentScale.Crop,
                         )
@@ -118,7 +104,7 @@ fun HomeScreen(
                                         colors = listOf(
                                             BdGreenDark.copy(alpha = 0.92f),
                                             BdGreenPrimary.copy(alpha = 0.68f),
-                                            BdGreenDark.copy(alpha = 0.40f),
+                                            BdGreenDark.copy(alpha = 0.42f),
                                         ),
                                     ),
                                 ),
@@ -127,75 +113,46 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                Surface(
+                                    shape = CircleShape,
+                                    color = BdGreenDark,
+                                    border = BorderStroke(2.5.dp, Color.White),
+                                    shadowElevation = 8.dp,
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .testTag("home_hero_owner_photo"),
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = BdGreenDark,
-                                        border = BorderStroke(2.dp, Color.White.copy(alpha = 0.92f)),
-                                        shadowElevation = 6.dp,
+                                    Image(
+                                        painter = painterResource(R.drawable.img_owner_montu),
+                                        contentDescription = "মাশফি অনলাইন প্রতিষ্ঠাতা মন্টু",
+                                        contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .size(64.dp)
-                                            .testTag("home_hero_owner_photo"),
-                                    ) {
-                                        AsyncImage(
-                                            model = R.drawable.img_owner_montu,
-                                            contentDescription = "মাশফি অনলাইন প্রতিষ্ঠাতা মন্টু",
-                                            placeholder = ownerPreviewPainter,
-                                            error = ownerPreviewPainter,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(CircleShape),
-                                        )
-                                    }
-                                    Surface(
-                                        color = BdRedPrimary,
-                                        shape = RoundedCornerShape(50),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Wifi,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = "২৪/৭ ফাইবার ব্রডব্যান্ড",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White,
-                                            )
-                                        }
-                                    }
+                                            .fillMaxSize()
+                                            .clip(CircleShape),
+                                    )
                                 }
                                 Surface(
                                     shape = CircleShape,
                                     color = BdRedPrimary,
-                                    border = BorderStroke(2.dp, Color.White.copy(alpha = 0.92f)),
-                                    shadowElevation = 6.dp,
+                                    border = BorderStroke(2.5.dp, Color.White),
+                                    shadowElevation = 8.dp,
                                     modifier = Modifier
-                                        .size(52.dp)
+                                        .size(60.dp)
                                         .testTag("home_hero_wifi_logo"),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Filled.Wifi,
-                                            contentDescription = "মাশফি অনলাইন ওয়াইফাই লোগো",
+                                            contentDescription = "মাশফি অনলাইন লাল ওয়াইফাই লোগো",
                                             tint = Color.White,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier.size(32.dp),
                                         )
                                     }
                                 }
@@ -211,6 +168,28 @@ fun HomeScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color.White.copy(alpha = 0.92f),
                                 )
+                            }
+                            Surface(
+                                color = BdRedPrimary,
+                                shape = RoundedCornerShape(50),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Wifi,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "২৪/৭ ফাইবার ব্রডব্যান্ড",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                    )
+                                }
                             }
                         }
                     }
