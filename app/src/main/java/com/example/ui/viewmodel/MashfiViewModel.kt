@@ -775,15 +775,17 @@ class MashfiViewModel(
             repository.submitComplaint(customerId, customerName, phone, whatsappNumber, area, category, description)
                 .onSuccess { ticket ->
                     _uiState.update {
+                        val updatedWa = whatsappNumber.trim()
                         it.copy(
                             isBusy = false,
+                            currentCustomer = it.currentCustomer?.copy(whatsappNumber = updatedWa),
                             activeCustomerId = customerId.trim(),
                             activeCustomerName = customerName.trim(),
                             activeCustomerPhone = phone.trim(),
-                            activeCustomerWhatsapp = whatsappNumber.trim(),
+                            activeCustomerWhatsapp = updatedWa,
                             activeCustomerArea = area.trim(),
                             lastSubmittedComplaint = ticket,
-                            statusMessage = "আপনার অভিযোগ সফলভাবে জমা হয়েছে! নিচের বাটনে চাপ দিয়ে অপারেটরকে হোয়াটসঅ্যাপে জানান।",
+                            statusMessage = "আপনার অভিযোগ সফলভাবে জমা হয়েছে! আপনার হোয়াটসঅ্যাপ নম্বর ($updatedWa) প্রোফাইলে সেভ হয়েছে।",
                         )
                     }
                     onDone(ticket)

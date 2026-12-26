@@ -71,8 +71,8 @@ fun HomeScreen(
     } else {
         null
     }
-    val iconPreviewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_icon_clean)
+    val ownerPreviewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.img_owner_montu)
     } else {
         null
     }
@@ -90,7 +90,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Hero Banner Card with generated fiber-optic Bangladesh art
+            // Hero Banner Card with owner photo logo above title & red WiFi badge on the right
             item {
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
@@ -100,7 +100,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 208.dp),
+                            .heightIn(min = 212.dp),
                     ) {
                         AsyncImage(
                             model = R.drawable.img_hero_isp,
@@ -116,9 +116,9 @@ fun HomeScreen(
                                 .background(
                                     Brush.horizontalGradient(
                                         colors = listOf(
-                                            BdGreenDark.copy(alpha = 0.90f),
-                                            BdGreenPrimary.copy(alpha = 0.55f),
-                                            Color.Transparent,
+                                            BdGreenDark.copy(alpha = 0.92f),
+                                            BdGreenPrimary.copy(alpha = 0.68f),
+                                            BdGreenDark.copy(alpha = 0.40f),
                                         ),
                                     ),
                                 ),
@@ -129,63 +129,88 @@ fun HomeScreen(
                                 .padding(horizontal = 18.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Surface(
-                                color = BdRedPrimary,
-                                shape = RoundedCornerShape(50),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Wifi,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "২৪/৭ ফাইবার ব্রডব্যান্ড",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = BdGreenDark,
+                                        border = BorderStroke(2.dp, Color.White.copy(alpha = 0.92f)),
+                                        shadowElevation = 6.dp,
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .testTag("home_hero_owner_photo"),
+                                    ) {
+                                        AsyncImage(
+                                            model = R.drawable.img_owner_montu,
+                                            contentDescription = "মাশফি অনলাইন প্রতিষ্ঠাতা মন্টু",
+                                            placeholder = ownerPreviewPainter,
+                                            error = ownerPreviewPainter,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape),
+                                        )
+                                    }
+                                    Surface(
+                                        color = BdRedPrimary,
+                                        shape = RoundedCornerShape(50),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Wifi,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "২৪/৭ ফাইবার ব্রডব্যান্ড",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = BdGreenDark,
-                                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.80f)),
+                                    color = BdRedPrimary,
+                                    border = BorderStroke(2.dp, Color.White.copy(alpha = 0.92f)),
                                     shadowElevation = 6.dp,
                                     modifier = Modifier
-                                        .size(56.dp)
+                                        .size(52.dp)
                                         .testTag("home_hero_wifi_logo"),
                                 ) {
-                                    AsyncImage(
-                                        model = R.drawable.img_icon_clean,
-                                        contentDescription = "মাশফি অনলাইন ওয়াইফাই লোগো",
-                                        placeholder = iconPreviewPainter,
-                                        error = iconPreviewPainter,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(CircleShape),
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Wifi,
+                                            contentDescription = "মাশফি অনলাইন ওয়াইফাই লোগো",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                    }
                                 }
-                                Column {
-                                    Text(
-                                        text = "মাশফি অনলাইন",
-                                        style = MaterialTheme.typography.displayLarge,
-                                        color = Color.White,
-                                    )
-                                    Text(
-                                        text = "দ্রুত গতি • নিরবচ্ছিন্ন ইন্টারনেট • বিশ্বস্ত সেবা",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White.copy(alpha = 0.92f),
-                                    )
-                                }
+                            }
+                            Column {
+                                Text(
+                                    text = "মাশফি অনলাইন",
+                                    style = MaterialTheme.typography.displayLarge,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = "দ্রুত গতি • নিরবচ্ছিন্ন ইন্টারনেট • বিশ্বস্ত সেবা",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.92f),
+                                )
                             }
                         }
                     }

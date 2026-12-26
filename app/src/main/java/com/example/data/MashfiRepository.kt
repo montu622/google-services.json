@@ -276,13 +276,17 @@ class MashfiRepository(
         password: String,
     ): Result<Unit> {
         val code = SecurityHasher.normalizeOperatorCode(rawCode)
-        val cleanEmail = email.trim().lowercase(java.util.Locale.US)
+        val cleanEmail = email.replace(Regex("\\s+"), "").lowercase(java.util.Locale.US)
         val cleanWa = whatsappNumber.trim().ifBlank { phone.trim() }
         val path = "operators/$code"
         return try {
             val uid = requireUserId()
             require(code.length in 3..24) { "অপারেটর আইডি ৩-২৪ অক্ষরের (A-Z, 0-9) হতে হবে।" }
-            require(cleanEmail.isNotEmpty() && cleanEmail.contains("@") && cleanEmail.contains(".") && !cleanEmail.contains(" ") && cleanEmail.length <= 120) {
+            require(
+                cleanEmail.isNotEmpty() &&
+                    Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(cleanEmail) &&
+                    cleanEmail.length <= 120,
+            ) {
                 "কর্মচারীর সঠিক জিমেইল অ্যাড্রেস লিখুন (যেমন: asad@gmail.com)।"
             }
             require(fullName.trim().length in 2..80) { "কর্মচারীর নাম সঠিকভাবে লিখুন।" }
@@ -352,11 +356,15 @@ class MashfiRepository(
 
     suspend fun updateOperatorEmail(operatorCode: String, newEmail: String): Result<Unit> {
         val code = SecurityHasher.normalizeOperatorCode(operatorCode)
-        val cleanEmail = newEmail.trim().lowercase(java.util.Locale.US)
+        val cleanEmail = newEmail.replace(Regex("\\s+"), "").lowercase(java.util.Locale.US)
         val path = "operators/$code"
         return try {
             requireUserId()
-            require(cleanEmail.isNotEmpty() && cleanEmail.contains("@") && cleanEmail.contains(".") && !cleanEmail.contains(" ") && cleanEmail.length <= 120) {
+            require(
+                cleanEmail.isNotEmpty() &&
+                    Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(cleanEmail) &&
+                    cleanEmail.length <= 120,
+            ) {
                 "সঠিক জিমেইল অ্যাড্রেস লিখুন (যেমন: asad@gmail.com)।"
             }
             db.collection("operators").document(code).update(
@@ -476,15 +484,23 @@ class MashfiRepository(
             val user = auth.currentUser ?: return Result.failure(
                 IllegalStateException("অনুগ্রহ করে প্রথমে নিজের জিমেইল দিয়ে Google সাইন ইন করুন।"),
             )
-            val emailLower = user.email?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+            val emailTrimmed = user.email?.trim().orEmpty()
+            val emailLower = emailTrimmed.lowercase(java.util.Locale.US)
             if (emailLower.isBlank() || !user.isEmailVerified) {
                 return Result.success(null)
             }
-            val querySnap = db.collection("operators")
+            var querySnap = db.collection("operators")
                 .whereEqualTo("email", emailLower)
                 .limit(1)
                 .get()
                 .await()
+            if (querySnap.isEmpty && emailTrimmed != emailLower) {
+                querySnap = db.collection("operators")
+                    .whereEqualTo("email", emailTrimmed)
+                    .limit(1)
+                    .get()
+                    .await()
+            }
             val doc = querySnap.documents.firstOrNull() ?: return Result.success(null)
             val op = doc.toObject(OperatorAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: return Result.success(null)
@@ -512,7 +528,6 @@ class MashfiRepository(
             val user = auth.currentUser
                 ?: throw IllegalStateException("অনুগ্রহ করে প্রথমে নিজের জিমেইল দিয়ে Google সাইন ইন করুন।")
             val uid = user.uid
-            val currentEmail = user.email?.trim()?.lowercase(java.util.Locale.US).orEmpty()
             require(code.length in 3..24) { "সঠিক অপারেটর আইডি লিখুন।" }
             require(password.isNotBlank()) { "পাসওয়ার্ড লিখুন।" }
 
@@ -525,12 +540,6 @@ class MashfiRepository(
                 ?: return Result.failure(IllegalStateException("অপারেটর তথ্য পড়া যায়নি।"))
             if (!op.active) {
                 return Result.failure(IllegalStateException("এই অপারেটর আইডি বর্তমানে বন্ধ (Inactive) রয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।"))
-            }
-            val linkedEmail = op.email.trim().lowercase(java.util.Locale.US)
-            if (linkedEmail.isNotBlank() && (!user.isEmailVerified || currentEmail != linkedEmail)) {
-                return Result.failure(
-                    IllegalStateException("এই অপারেটর আইডি ($code) শুধুমাত্র $linkedEmail জিমেইল দিয়ে লগইন করা যাবে।"),
-                )
             }
             if (!SecurityHasher.verify(op.passwordSalt, op.passwordHash, password)) {
                 return Result.failure(IllegalArgumentException("ভুল পাসওয়ার্ড! আবার চেষ্টা করুন।"))
@@ -978,6 +987,22 @@ class MashfiRepository(
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             db.collection("complaints").document(id).set(payload).await()
+            val normalizedCustomerCode = SecurityHasher.normalizeCustomerCode(customerId)
+            if (normalizedCustomerCode.length >= 2) {
+                runCatching {
+                    val custRef = db.collection("customers").document(normalizedCustomerCode)
+                    val custSnap = custRef.get().await()
+                    if (custSnap.exists()) {
+                        custRef.update(
+                            mapOf(
+                                "assignedUid" to uid,
+                                "whatsappNumber" to cleanWa.take(24),
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        ).await()
+                    }
+                }
+            }
             val ticket = ComplaintTicket(
                 id = id,
                 userId = uid,

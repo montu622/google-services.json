@@ -415,6 +415,38 @@ test("Employee Gmail-linked operator: verified matching Gmail can query/bind, wr
     unverifiedDb.collection("operators").where("email", "==", "asad.staff@gmail.com").get()
   );
   await assertFails(unverifiedDb.collection("operators").doc("ASAD001").get());
+
+  // Mixed-case email stored in operators doc can still be read/bound by verified lowercase Gmail
+  await assertSucceeds(
+    adminDb.collection("operators").doc("MIXED1").set({
+      userId: ADMIN_UID,
+      operatorCode: "MIXED1",
+      email: "Mixed.Op@Gmail.com",
+      fullName: "মিক্সড অপারেটর",
+      phone: "01710000111",
+      area: "উত্তর পাড়া",
+      roleTitle: "টেকনিশিয়ান",
+      passwordSalt: SAMPLE_SALT,
+      passwordHash: SAMPLE_HASH,
+      active: true,
+      assignedUid: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  const mixedOpDb = testEnv
+    .authenticatedContext("mixed_uid_1", {
+      email: "mixed.op@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  await assertSucceeds(mixedOpDb.collection("operators").doc("MIXED1").get());
+  await assertSucceeds(
+    mixedOpDb.collection("operators").doc("MIXED1").update({
+      assignedUid: "mixed_uid_1",
+      updatedAt: pastDate(1500),
+    })
+  );
 });
 
 test("Customer account flow & WhatsApp fields: admin creates, customer binds, hijack denied", async () => {
@@ -502,6 +534,22 @@ test("Customer account flow & WhatsApp fields: admin creates, customer binds, hi
       status: "PENDING",
       createdAt: created,
       updatedAt: created,
+    })
+  );
+
+  // Customer auto-saves updated WhatsApp number to their customer profile; cannot tamper with active/name
+  await assertSucceeds(
+    custDb.collection("customers").doc("MSF-301").update({
+      assignedUid: CUST_UID,
+      whatsappNumber: "01819998888",
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(
+    custDb.collection("customers").doc("MSF-301").update({
+      assignedUid: CUST_UID,
+      fullName: "হ্যাকার",
+      updatedAt: pastDate(900),
     })
   );
 });

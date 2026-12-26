@@ -176,12 +176,12 @@ fun OperatorPanelScreen(
                                     uiState.isBusy && !uiState.operatorEmailChecked ->
                                         "আপনার জিমেইলের সাথে যুক্ত অপারেটর আইডি যাচাই করা হচ্ছে..."
                                     uiState.operatorEmailNotLinked ->
-                                        "এই জিমেইলটি এখনো কোনো অপারেটর আইডির সাথে যুক্ত করা হয়নি। অফিস কর্তৃপক্ষকে আপনার এই জিমেইলটি যুক্ত করে দিতে বলুন।"
+                                        "এই জিমেইলটি অটো-লগইনে যুক্ত নেই — নিচে আপনার অপারেটর আইডি ও পাসওয়ার্ড দিয়ে সরাসরি লগইন করতে পারবেন।"
                                     else ->
-                                        "অফিস থেকে আপনার জিমেইল যুক্ত করা থাকলে সরাসরি অপারেটর প্যানেল খুলে যাবে।"
+                                        "নিচে অপারেটর আইডি ও পাসওয়ার্ড দিয়ে সরাসরি লগইন করুন। (অথবা আপনার জিমেইল অফিস থেকে যুক্ত থাকলে অটো লগইন হবে।)"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (uiState.operatorEmailNotLinked) BdRedPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

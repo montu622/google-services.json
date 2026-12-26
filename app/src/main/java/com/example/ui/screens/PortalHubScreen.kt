@@ -152,7 +152,7 @@ fun PortalHubScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "কর্মচারী (অপারেটর) ও গ্রাহকরা যার যার নিজের জিমেইল দিয়ে সাইন ইন করুন।",
+                                text = "প্রথমবার যুক্ত হতে আপনার ফোনের যেকোনো একটি Gmail দিয়ে নিচের বাটনে সাইন ইন করুন — এরপর আপনার অপারেটর বা গ্রাহক আইডি ও পাসওয়ার্ড দিয়ে প্রবেশ করতে পারবেন।",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

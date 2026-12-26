@@ -57,6 +57,12 @@ fun openWhatsApp(context: Context, rawNumber: String, message: String) {
     }
 }
 
+const val CUSTOMER_COMPLAINT_CONFIRMATION_MESSAGE =
+    "আপনার সমস্যার জন্য আমরা দুঃখিত। আপনার অভিযোগ গ্রহন করা হয়েছে। খুব শিঘ্রই আমরা সমাধান করে দেবো ইনশাআল্লাহ ।"
+
+const val CUSTOMER_COMPLAINT_RESOLVED_MESSAGE =
+    "আপনার অভিযোগ এর সমাধান করা হয়েছে।"
+
 fun buildNewComplaintWhatsAppMessage(ticket: ComplaintTicket): String = buildString {
     appendLine("মাশফি অনলাইন — নতুন অভিযোগ!")
     appendLine("গ্রাহক আইডি: ${ticket.customerId}")
@@ -70,16 +76,18 @@ fun buildNewComplaintWhatsAppMessage(ticket: ComplaintTicket): String = buildStr
     append("বিবরণ: ${ticket.description}")
 }
 
+fun buildCustomerComplaintConfirmationMessage(): String =
+    CUSTOMER_COMPLAINT_CONFIRMATION_MESSAGE
+
 fun buildResolvedComplaintWhatsAppMessage(
     ticket: ComplaintTicket,
     resolutionNote: String,
 ): String = buildString {
-    append("আসসালামু আলাইকুম ${ticket.customerName}, মাশফি অনলাইন থেকে জানানো যাচ্ছে যে আপনার অভিযোগ ")
-    append("(${ticket.category}, আইডি: ${ticket.customerId}) সফলভাবে সমাধান করা হয়েছে।")
+    append(CUSTOMER_COMPLAINT_RESOLVED_MESSAGE)
     if (resolutionNote.isNotBlank()) {
-        append(" নোট: $resolutionNote।")
+        append("\nনোট: $resolutionNote")
     }
-    append(" আমাদের সাথে থাকার জন্য ধন্যবাদ!")
+    append("\nগ্রাহক আইডি: ${ticket.customerId} • মাশফি অনলাইন")
 }
 
 object NotificationHelper {

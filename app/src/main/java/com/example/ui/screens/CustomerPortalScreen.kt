@@ -70,9 +70,11 @@ import com.example.data.SavedCustomerAccount
 import com.example.data.SavedLoginStore
 import com.example.ui.components.BangladeshFlagHeader
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.CUSTOMER_COMPLAINT_CONFIRMATION_MESSAGE
 import com.example.ui.components.HotlineCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
+import com.example.ui.components.buildCustomerComplaintConfirmationMessage
 import com.example.ui.components.buildNewComplaintWhatsAppMessage
 import com.example.ui.components.openWhatsApp
 import com.example.ui.theme.BdGreenContainer
@@ -381,12 +383,27 @@ fun CustomerPortalScreen(
                                         color = BdGreenPrimary,
                                     )
                                 }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = MaterialTheme.shapes.medium,
+                                    border = BorderStroke(1.dp, BdGreenPrimary.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = CUSTOMER_COMPLAINT_CONFIRMATION_MESSAGE,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(12.dp),
+                                    )
+                                }
                                 Text(
-                                    text = "দ্রুত সমাধানের জন্য নিচের বাটনে চাপ দিয়ে অপারেটরের হোয়াটসঅ্যাপে আপনার অভিযোগটি (${lastTicket.category}) পাঠিয়ে দিন।",
+                                    text = "আপনার হোয়াটসঅ্যাপ নম্বর (${lastTicket.whatsappNumber}) প্রোফাইলে অটো সেভ হয়েছে। দ্রুত সমাধানের জন্য নিচের বাটনে চাপ দিয়ে অপারেটর ও অ্যাডমিনকে হোয়াটসঅ্যাপে জানান:",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 MashfiCatalog.hotlines.distinctBy { it.personName }.forEach { contact ->
+                                    val roleLabel = if (contact.personName.contains("মন্টু")) "অ্যাডমিন" else "অপারেটর"
                                     Button(
                                         onClick = {
                                             openWhatsApp(
@@ -406,8 +423,25 @@ fun CustomerPortalScreen(
                                     ) {
                                         Icon(Icons.Filled.Chat, null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("${contact.personName}-কে হোয়াটসঅ্যাপে জানান (${contact.displayNumber})")
+                                        Text("${contact.personName} ($roleLabel)-কে হোয়াটসঅ্যাপে জানান")
                                     }
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        openWhatsApp(
+                                            context,
+                                            lastTicket.whatsappNumber.ifBlank { lastTicket.phone },
+                                            buildCustomerComplaintConfirmationMessage(),
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("customer_wa_confirm_btn"),
+                                ) {
+                                    Icon(Icons.Filled.Chat, null, tint = BdGreenPrimary, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("আমার হোয়াটসঅ্যাপে কনফার্মেশন নিন")
                                 }
                                 TextButton(
                                     onClick = onDismissLastComplaint,

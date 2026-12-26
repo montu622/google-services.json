@@ -42,7 +42,7 @@ service cloud.firestore {
              'email' in data &&
              data.email is string &&
              data.email.size() > 0 &&
-             data.email == request.auth.token.email.lower();
+             data.email.lower() == request.auth.token.email.lower();
     }
 
     function hasNoOperatorEmail(data) {
@@ -214,15 +214,19 @@ service cloud.firestore {
 
     // 3. Employee Operator Accounts
     match /operators/{operatorId} {
-      // Admin has full access; employees can query/read only the operator linked to their verified Gmail (or legacy unbound IDs with no email).
+      // Admin has full access; employees can query by verified Gmail or get/bind their own unbound/assigned ID.
       allow get: if isSignedIn() && isValidId(operatorId) && (
         isAdmin() ||
         hasOperatorEmailMatch(existing()) ||
-        (hasNoOperatorEmail(existing()) && (existing().assignedUid == '' || existing().assignedUid == request.auth.uid))
+        existing().assignedUid == '' ||
+        existing().assignedUid == request.auth.uid
       );
       allow list: if isAdmin() || (
         isVerifiedEmail() &&
-        resource.data.email == request.auth.token.email.lower()
+        'email' in resource.data &&
+        resource.data.email is string &&
+        resource.data.email.size() > 0 &&
+        resource.data.email.lower() == request.auth.token.email.lower()
       );
       allow create: if isAdmin() && isValidId(operatorId) &&
                        incoming().userId == request.auth.uid &&
@@ -235,9 +239,8 @@ service cloud.firestore {
                        incoming().operatorCode == existing().operatorCode &&
                        incoming().createdAt == existing().createdAt && (
                          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'phone', 'whatsappNumber', 'area', 'roleTitle', 'passwordSalt', 'passwordHash', 'active', 'assignedUid', 'updatedAt'])) ||
-                         // Employee device bind action (matching verified Gmail, or legacy record with no email)
+                         // Employee device bind action (matching verified Gmail, or unbound/own UID via ID+password)
                          (existing().active == true &&
-                          (hasOperatorEmailMatch(existing()) || hasNoOperatorEmail(existing())) &&
                           (existing().assignedUid == '' || existing().assignedUid == request.auth.uid) &&
                           incoming().assignedUid == request.auth.uid &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['assignedUid', 'updatedAt']))
@@ -351,7 +354,7 @@ service cloud.firestore {
                          (existing().active == true &&
                           (existing().assignedUid == '' || existing().assignedUid == request.auth.uid) &&
                           incoming().assignedUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['assignedUid', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['assignedUid', 'whatsappNumber', 'updatedAt']))
                        );
       allow delete: if isAdmin() && isValidId(customerId);
     }

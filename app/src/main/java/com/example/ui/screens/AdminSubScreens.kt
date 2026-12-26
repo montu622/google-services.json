@@ -76,6 +76,7 @@ import com.example.data.OperatorAccount
 import com.example.data.TxType
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.StatusPill
+import com.example.ui.components.buildCustomerComplaintConfirmationMessage
 import com.example.ui.components.buildNewComplaintWhatsAppMessage
 import com.example.ui.components.buildResolvedComplaintWhatsAppMessage
 import com.example.ui.components.dialPhone
@@ -267,11 +268,11 @@ fun OperatorManagerTab(
                         Spacer(modifier = Modifier.height(4.dp))
                         Button(
                             onClick = {
-                                val cleanEmail = email.trim()
+                                val cleanEmail = email.replace(Regex("\\s+"), "").lowercase(java.util.Locale.US)
                                 val resolvedWa = whatsapp.trim().ifBlank { phone.trim() }
                                 when {
                                     code.trim().length < 3 -> localError = "অপারেটর আইডি কমপক্ষে ৩ অক্ষরের দিন।"
-                                    !cleanEmail.contains("@") || !cleanEmail.contains(".") || cleanEmail.contains(" ") ->
+                                    !Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(cleanEmail) ->
                                         localError = "কর্মচারীর সঠিক জিমেইল অ্যাড্রেস লিখুন (যেমন: asad@gmail.com)।"
                                     name.trim().length < 2 -> localError = "কর্মচারীর নাম লিখুন।"
                                     phone.trim().length < 6 -> localError = "সঠিক মোবাইল নম্বর লিখুন।"
@@ -550,8 +551,8 @@ fun OperatorManagerTab(
             confirmButton = {
                 Button(
                     onClick = {
-                        val cleaned = newEmail.trim()
-                        if (!cleaned.contains("@") || !cleaned.contains(".") || cleaned.contains(" ")) {
+                        val cleaned = newEmail.replace(Regex("\\s+"), "").lowercase(java.util.Locale.US)
+                        if (!Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(cleaned)) {
                             emailErr = "সঠিক জিমেইল অ্যাড্রেস লিখুন।"
                         } else {
                             emailErr = null
@@ -996,7 +997,7 @@ fun ComplaintsManagementTab(
                 FilterChip(
                     selected = filterStatus == ComplaintStatus.RESOLVED,
                     onClick = { filterStatus = ComplaintStatus.RESOLVED },
-                    label = { Text("সমাধান ($resolvedCount)") },
+                    label = { Text("হিস্ট্রি ($resolvedCount)") },
                     modifier = Modifier.testTag("complaints_filter_resolved"),
                 )
                 FilterChip(
@@ -1011,13 +1012,13 @@ fun ComplaintsManagementTab(
         if (displayedComplaints.isEmpty()) {
             item {
                 EmptyStateView(
-                    title = if (filterStatus == ComplaintStatus.PENDING) {
-                        "কোনো পেন্ডিং অভিযোগ নেই"
-                    } else {
-                        "এই তালিকায় কোনো অভিযোগ নেই"
+                    title = when (filterStatus) {
+                        ComplaintStatus.PENDING -> "কোনো পেন্ডিং অভিযোগ নেই"
+                        ComplaintStatus.RESOLVED -> "হিস্ট্রিতে এখনো কোনো কাজ নেই"
+                        else -> "এই তালিকায় কোনো অভিযোগ নেই"
                     },
                     subtitle = if (filterStatus == ComplaintStatus.PENDING && complaints.isNotEmpty()) {
-                        "সব অভিযোগ দেখতে উপরের 'সব' বাটনে চাপ দিন।"
+                        "সব অভিযোগ বা হিস্ট্রি দেখতে উপরের বাটনে চাপ দিন।"
                     } else {
                         "গ্রাহকদের জমা দেওয়া অভিযোগ এখানে সাথে সাথে দেখা যাবে।"
                     },
@@ -1101,7 +1102,7 @@ fun ComplaintsManagementTab(
                                     val msg = if (st == ComplaintStatus.RESOLVED) {
                                         buildResolvedComplaintWhatsAppMessage(ticket, ticket.resolutionNote)
                                     } else {
-                                        "আসসালামু আলাইকুম ${ticket.customerName}, আপনার অভিযোগ (${ticket.category}, আইডি: ${ticket.customerId}) আমাদের নজরে এসেছে। শীঘ্রই আমাদের টেকনিশিয়ান যোগাযোগ করবেন।"
+                                        buildCustomerComplaintConfirmationMessage()
                                     }
                                     openWhatsApp(context, customerWa, msg)
                                 },
@@ -1119,16 +1120,32 @@ fun ComplaintsManagementTab(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("অপারেটর WA")
                             }
-                            if (canEdit) {
+                            if (canEdit && st != ComplaintStatus.RESOLVED) {
                                 Button(
-                                    onClick = { editTicket = ticket },
+                                    onClick = {
+                                        val noteToSave = ticket.resolutionNote.ifBlank { "সমস্যার সমাধান করা হয়েছে" }
+                                        val opCode = ticket.assignedOperatorId.ifBlank { defaultOperatorCode }
+                                        onUpdateComplaint(ticket.id, ComplaintStatus.RESOLVED, opCode, noteToSave) {
+                                            resolvedNotifyInfo = ticket to noteToSave
+                                        }
+                                    },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = BdGreenPrimary,
                                         contentColor = Color.White,
                                     ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("complaint_done_btn_${ticket.id}"),
+                                ) {
+                                    Text("Done", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (canEdit) {
+                                OutlinedButton(
+                                    onClick = { editTicket = ticket },
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
-                                    Text("আপডেট / ডান")
+                                    Text("আপডেট")
                                 }
                             }
                         }
@@ -1163,7 +1180,7 @@ fun ComplaintsManagementTab(
                             FilterChip(
                                 selected = selectedStatus == st,
                                 onClick = { selectedStatus = st },
-                                label = { Text(st.labelBn) },
+                                label = { Text(if (st == ComplaintStatus.RESOLVED) "Done (হিস্ট্রি)" else st.labelBn) },
                             )
                         }
                     }
@@ -1200,7 +1217,7 @@ fun ComplaintsManagementTab(
                         contentColor = Color.White,
                     ),
                 ) {
-                    Text(if (selectedStatus == ComplaintStatus.RESOLVED) "ডান করুন" else "আপডেট করুন")
+                    Text(if (selectedStatus == ComplaintStatus.RESOLVED) "Done" else "আপডেট করুন")
                 }
             },
             dismissButton = {
@@ -1212,7 +1229,7 @@ fun ComplaintsManagementTab(
     notifyOperatorTicket?.let { ticket ->
         AlertDialog(
             onDismissRequest = { notifyOperatorTicket = null },
-            title = { Text("অপারেটরকে হোয়াটসঅ্যাপে জানান") },
+            title = { Text("অপারেটর ও অ্যাডমিন হোয়াটসঅ্যাপ") },
             text = {
                 Column(
                     modifier = Modifier
@@ -1221,18 +1238,22 @@ fun ComplaintsManagementTab(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "কোন অপারেটরের হোয়াটসঅ্যাপে এই অভিযোগটি পাঠাতে চান?",
+                        text = "অপারেটর বা অ্যাডমিনের হোয়াটসঅ্যাপে এই অভিযোগটি পাঠান:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     val targets = buildList {
+                        val seenNumbers = mutableSetOf<String>()
                         operators.filter { it.active }.forEach { op ->
                             val wa = op.whatsappNumber.ifBlank { op.phone }
-                            if (wa.isNotBlank()) add("${op.fullName} (${op.operatorCode})" to wa)
+                            if (wa.isNotBlank() && seenNumbers.add(wa.filter { it.isDigit() })) {
+                                add("${op.fullName} (${op.operatorCode})" to wa)
+                            }
                         }
-                        if (isEmpty()) {
-                            MashfiCatalog.hotlines.distinctBy { it.personName }.forEach { h ->
-                                add("${h.personName} (${h.displayNumber})" to h.dialNumber)
+                        MashfiCatalog.hotlines.distinctBy { it.personName }.forEach { h ->
+                            if (seenNumbers.add(h.dialNumber.filter { it.isDigit() })) {
+                                val roleTag = if (h.personName.contains("মন্টু")) "অ্যাডমিন" else "অপারেটর"
+                                add("${h.personName} ($roleTag • ${h.displayNumber})" to h.dialNumber)
                             }
                         }
                     }

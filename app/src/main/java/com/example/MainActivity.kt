@@ -129,47 +129,6 @@ fun MashfiOnlineApp() {
     var showAiAssistant by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val navigateToTab: (AppTab) -> Unit = { target ->
-        if (target != selectedTab) {
-            if (tabBackStack.size >= 10) {
-                tabBackStack.removeAt(0)
-            }
-            if (tabBackStack.lastOrNull() != selectedTab) {
-                tabBackStack.add(selectedTab)
-            }
-            selectedTab = target
-        }
-    }
-
-    val navigateBackStep: () -> Unit = {
-        when {
-            showAiAssistant -> showAiAssistant = false
-            tabBackStack.isNotEmpty() -> {
-                selectedTab = tabBackStack.removeAt(tabBackStack.lastIndex)
-            }
-            selectedTab != AppTab.HOME -> {
-                selectedTab = AppTab.HOME
-            }
-            else -> {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastBackPressAt < 2000L) {
-                    (context as? Activity)?.finish()
-                } else {
-                    lastBackPressAt = now
-                    Toast.makeText(
-                        context,
-                        "অ্যাপ থেকে বের হতে আবার ব্যাক বাটন চাপুন",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-        }
-    }
-
-    BackHandler(enabled = true) {
-        navigateBackStep()
-    }
-
     val viewModel: MashfiViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -191,6 +150,56 @@ fun MashfiOnlineApp() {
     }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val navigateToTab: (AppTab) -> Unit = { target ->
+        if (target != selectedTab) {
+            if (tabBackStack.size >= 10) {
+                tabBackStack.removeAt(0)
+            }
+            if (tabBackStack.lastOrNull() != selectedTab) {
+                tabBackStack.add(selectedTab)
+            }
+            selectedTab = target
+        }
+    }
+
+    val navigateBackStep: () -> Unit = {
+        when {
+            showAiAssistant -> showAiAssistant = false
+            selectedTab == AppTab.PORTAL && uiState.activeRole != UserPortalRole.NONE && currentUser != null -> {
+                viewModel.logoutPortalRole()
+            }
+            tabBackStack.isNotEmpty() -> {
+                if (selectedTab == AppTab.PORTAL || selectedTab == AppTab.ADMIN) {
+                    viewModel.logoutPortalRole()
+                }
+                selectedTab = tabBackStack.removeAt(tabBackStack.lastIndex)
+            }
+            selectedTab != AppTab.HOME -> {
+                if (selectedTab == AppTab.PORTAL || selectedTab == AppTab.ADMIN) {
+                    viewModel.logoutPortalRole()
+                }
+                selectedTab = AppTab.HOME
+            }
+            else -> {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastBackPressAt < 2000L) {
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackPressAt = now
+                    Toast.makeText(
+                        context,
+                        "অ্যাপ থেকে বের হতে আবার ব্যাক বাটন চাপুন",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = true) {
+        navigateBackStep()
+    }
     val visibleTabs = remember { AppTab.entries.filter { it != AppTab.ADMIN } }
 
     LaunchedEffect(uiState.statusMessage, uiState.errorMessage) {
