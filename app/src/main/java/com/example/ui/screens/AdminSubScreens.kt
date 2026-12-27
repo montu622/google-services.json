@@ -178,9 +178,9 @@ fun OperatorManagerTab(
                         OutlinedTextField(
                             value = email,
                             onValueChange = { email = it },
-                            label = { Text("কর্মচারীর জিমেইল *") },
-                            placeholder = { Text("যেমন: asad@gmail.com") },
-                            supportingText = { Text("কর্মচারী নিজের এই জিমেইল দিয়েই লগইন করতে পারবে") },
+                            label = { Text("কর্মচারীর জিমেইল (ঐচ্ছিক)") },
+                            placeholder = { Text("খালি রাখলেও আইডি ও পাসওয়ার্ড দিয়ে লগইন হবে") },
+                            supportingText = { Text("চাইলে কর্মচারীর জিমেইল দিলে এক ক্লিকেই অটো-লগইন হবে") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                             singleLine = true,
                             modifier = Modifier
@@ -272,8 +272,8 @@ fun OperatorManagerTab(
                                 val resolvedWa = whatsapp.trim().ifBlank { phone.trim() }
                                 when {
                                     code.trim().length < 3 -> localError = "অপারেটর আইডি কমপক্ষে ৩ অক্ষরের দিন।"
-                                    !Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(cleanEmail) ->
-                                        localError = "কর্মচারীর সঠিক জিমেইল অ্যাড্রেস লিখুন (যেমন: asad@gmail.com)।"
+                                    cleanEmail.isNotEmpty() && !Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(cleanEmail) ->
+                                        localError = "সঠিক জিমেইল অ্যাড্রেস লিখুন অথবা খালি রাখুন।"
                                     name.trim().length < 2 -> localError = "কর্মচারীর নাম লিখুন।"
                                     phone.trim().length < 6 -> localError = "সঠিক মোবাইল নম্বর লিখুন।"
                                     resolvedWa.filter { it.isDigit() }.length < 6 -> localError = "সঠিক হোয়াটসঅ্যাপ নম্বর লিখুন।"
@@ -380,9 +380,9 @@ fun OperatorManagerTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = if (op.email.isNotBlank()) "জিমেইল: ${op.email}" else "জিমেইল যুক্ত নেই (ইমেইল আইকনে চাপুন)",
+                                    text = if (op.email.isNotBlank()) "জিমেইল: ${op.email}" else "আইডি ও পাসওয়ার্ড লগইন (জিমেইল ঐচ্ছিক)",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (op.email.isNotBlank()) MaterialTheme.colorScheme.primary else BdRedPrimary,
+                                    color = if (op.email.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
                                     text = "হোয়াটসঅ্যাপ: ${op.whatsappNumber.ifBlank { op.phone }}",

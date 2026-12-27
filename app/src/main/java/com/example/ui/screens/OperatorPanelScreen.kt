@@ -113,7 +113,7 @@ fun OperatorPanelScreen(
     ) {
         BangladeshFlagHeader(
             title = if (operator != null) "অপারেটর: ${operator.fullName}" else "অপারেটর লগইন",
-            subtitle = if (operator != null) "${operator.operatorCode} • ${operator.area}" else "কর্মচারী নিজের জিমেইল দিয়ে লগইন",
+            subtitle = if (operator != null) "${operator.operatorCode} • ${operator.area}" else "অপারেটর আইডি ও পাসওয়ার্ড দিয়ে লগইন",
             trailing = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("operator_back_btn")) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "ফিরে যান", tint = Color.White)
@@ -138,87 +138,6 @@ fun OperatorPanelScreen(
                 contentPadding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item {
-                    Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.5.dp, BdGreenPrimary.copy(alpha = 0.45f)),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Filled.Email,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "আপনার সাইন-ইন করা জিমেইল",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = currentUserEmail.ifBlank { "জিমেইল পাওয়া যায়নি" },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                            Text(
-                                text = when {
-                                    uiState.isBusy && !uiState.operatorEmailChecked ->
-                                        "আপনার জিমেইলের সাথে যুক্ত অপারেটর আইডি যাচাই করা হচ্ছে..."
-                                    uiState.operatorEmailNotLinked ->
-                                        "এই জিমেইলটি অটো-লগইনে যুক্ত নেই — নিচে আপনার অপারেটর আইডি ও পাসওয়ার্ড দিয়ে সরাসরি লগইন করতে পারবেন।"
-                                    else ->
-                                        "নিচে অপারেটর আইডি ও পাসওয়ার্ড দিয়ে সরাসরি লগইন করুন। (অথবা আপনার জিমেইল অফিস থেকে যুক্ত থাকলে অটো লগইন হবে।)"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Button(
-                                    onClick = { onAutoLoginByEmail(currentUid) },
-                                    enabled = !uiState.isBusy,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = BdGreenPrimary,
-                                        contentColor = Color.White,
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("operator_email_recheck_btn"),
-                                ) {
-                                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("আবার যাচাই")
-                                }
-                                OutlinedButton(
-                                    onClick = onSwitchAccount,
-                                    enabled = !uiState.isBusy,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("operator_switch_gmail_btn"),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("অন্য জিমেইল")
-                                }
-                            }
-                        }
-                    }
-                }
                 if (savedOperators.isNotEmpty()) {
                     item {
                         Card(
@@ -397,6 +316,71 @@ fun OperatorPanelScreen(
                                     CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
                                 } else {
                                     Text("লগইন করুন")
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.Email,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "সংযুক্ত ফোনের Gmail: ${currentUserEmail.ifBlank { "অজানা" }}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = "উপরে অপারেটর আইডি ও পাসওয়ার্ড দিয়েই সরাসরি লগইন করতে পারবেন।",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onAutoLoginByEmail(currentUid) },
+                                    enabled = !uiState.isBusy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("operator_email_recheck_btn"),
+                                ) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("জিমেইল চেক", style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = onSwitchAccount,
+                                    enabled = !uiState.isBusy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("operator_switch_gmail_btn"),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("অন্য জিমেইল", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }

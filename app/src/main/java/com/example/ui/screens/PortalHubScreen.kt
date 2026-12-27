@@ -63,6 +63,7 @@ import com.google.firebase.auth.FirebaseUser
 fun PortalHubScreen(
     currentUser: FirebaseUser?,
     isOwnerGoogleUser: Boolean = false,
+    pendingRole: UserPortalRole = UserPortalRole.NONE,
     onAuthSuccess: () -> Unit,
     onSignedOut: () -> Unit,
     onSelectRole: (UserPortalRole) -> Unit,
@@ -86,7 +87,12 @@ fun PortalHubScreen(
             subtitle = if (currentUser != null) {
                 currentUser.email ?: "সংযুক্ত"
             } else {
-                "অপারেটর • গ্রাহক"
+                when (pendingRole) {
+                    UserPortalRole.CUSTOMER -> "গ্রাহক পোর্টালে প্রবেশ"
+                    UserPortalRole.OPERATOR -> "অপারেটর পোর্টালে প্রবেশ"
+                    UserPortalRole.ADMIN -> "অ্যাডমিন কন্ট্রোল প্যানেল"
+                    UserPortalRole.NONE -> "অপারেটর • গ্রাহক"
+                }
             },
             trailing = if (currentUser != null) {
                 {
@@ -146,13 +152,24 @@ fun PortalHubScreen(
                             }
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "নিরাপদ ক্লাউড সাইন ইন",
-                                style = MaterialTheme.typography.headlineMedium,
+                                text = when (pendingRole) {
+                                    UserPortalRole.CUSTOMER -> "গ্রাহক পোর্টাল — আপনার ফোনের Gmail দিয়ে শুরু করুন"
+                                    UserPortalRole.OPERATOR -> "অপারেটর পোর্টাল — আপনার ফোনের Gmail দিয়ে শুরু করুন"
+                                    UserPortalRole.ADMIN -> "অ্যাডমিন Google সাইন ইন"
+                                    UserPortalRole.NONE -> "নিরাপদ ক্লাউড সাইন ইন"
+                                },
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "প্রথমবার যুক্ত হতে আপনার ফোনের যেকোনো একটি Gmail দিয়ে নিচের বাটনে সাইন ইন করুন — এরপর আপনার অপারেটর বা গ্রাহক আইডি ও পাসওয়ার্ড দিয়ে প্রবেশ করতে পারবেন।",
+                                text = when (pendingRole) {
+                                    UserPortalRole.ADMIN ->
+                                        "অ্যাডমিন প্যানেলে প্রবেশের জন্য মালিকের ভেরিফায়েড Gmail দিয়ে সাইন ইন করুন।"
+                                    else ->
+                                        "অ্যাডমিনের Gmail লাগবে না — ব্যবহারকারীর ফোনের নিজস্ব যেকোনো Gmail দিয়ে একবার যুক্ত হলেই আপনার গ্রাহক বা অপারেটর আইডি ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -166,11 +183,18 @@ fun PortalHubScreen(
                             )
                             if (!authError.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = authError ?: "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = BdRedPrimary,
-                                )
+                                Surface(
+                                    color = BdRedContainer,
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = authError ?: "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = BdRedPrimary,
+                                        modifier = Modifier.padding(10.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -192,7 +216,7 @@ fun PortalHubScreen(
                 item {
                     RoleOptionCard(
                         title = "অপারেটর লগইন (কর্মচারী)",
-                        subtitle = "কর্মচারী নিজের জিমেইল দিয়েই সরাসরি প্রবেশ করুন (অথবা অপারেটর আইডি ও পাসওয়ার্ড দিয়ে)",
+                        subtitle = "আপনার অপারেটর আইডি ও পাসওয়ার্ড দিয়ে প্রবেশ করুন",
                         icon = Icons.Filled.Badge,
                         accent = BdRedPrimary,
                         iconBg = BdRedContainer,
@@ -203,7 +227,7 @@ fun PortalHubScreen(
                 item {
                     RoleOptionCard(
                         title = "গ্রাহক অভিযোগ পোর্টাল",
-                        subtitle = "আপনার গ্রাহক আইডি দিয়ে লগইন করে অভিযোগ জমা দিন ও সমাধান দেখুন",
+                        subtitle = "আপনার গ্রাহক আইডি ও পাসওয়ার্ড দিয়ে অভিযোগ জমা দিন ও সমাধান দেখুন",
                         icon = Icons.Filled.ReportProblem,
                         accent = BdRedPrimary,
                         iconBg = BdRedContainer,

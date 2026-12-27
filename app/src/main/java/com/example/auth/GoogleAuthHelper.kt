@@ -190,7 +190,12 @@ fun GoogleSignInButton(
                     onAuthError(msg)
                 },
                 scope = scope,
-                onAuthCancelled = { isLoading = false },
+                onAuthCancelled = {
+                    isLoading = false
+                    onAuthError(
+                        "Google সাইন-ইন সম্পন্ন না হয়ে ফিরে এসেছে। অন্য জিমেইলে লগইন করতে গিয়ে ফিরে আসলে অ্যাডমিনকে Google Cloud Console-এ OAuth Consent Screen 'Publish App' করতে বলুন।",
+                    )
+                },
             )
         },
         enabled = !isLoading,

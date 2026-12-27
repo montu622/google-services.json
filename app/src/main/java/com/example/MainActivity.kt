@@ -359,6 +359,7 @@ fun MashfiOnlineApp() {
                                     PortalHubScreen(
                                         currentUser = user,
                                         isOwnerGoogleUser = uiState.isOwnerGoogleUser,
+                                        pendingRole = uiState.activeRole,
                                         onAuthSuccess = {
                                             currentUser = Firebase.auth.currentUser
                                             viewModel.syncGoogleUser(currentUser)
@@ -478,6 +479,7 @@ fun MashfiOnlineApp() {
                                     PortalHubScreen(
                                         currentUser = user,
                                         isOwnerGoogleUser = uiState.isOwnerGoogleUser,
+                                        pendingRole = UserPortalRole.ADMIN,
                                         onAuthSuccess = {
                                             currentUser = Firebase.auth.currentUser
                                             viewModel.syncGoogleUser(currentUser)

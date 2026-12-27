@@ -283,11 +283,11 @@ class MashfiRepository(
             val uid = requireUserId()
             require(code.length in 3..24) { "অপারেটর আইডি ৩-২৪ অক্ষরের (A-Z, 0-9) হতে হবে।" }
             require(
-                cleanEmail.isNotEmpty() &&
-                    Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(cleanEmail) &&
-                    cleanEmail.length <= 120,
+                cleanEmail.isEmpty() ||
+                    (Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(cleanEmail) &&
+                        cleanEmail.length <= 120),
             ) {
-                "কর্মচারীর সঠিক জিমেইল অ্যাড্রেস লিখুন (যেমন: asad@gmail.com)।"
+                "সঠিক জিমেইল অ্যাড্রেস লিখুন অথবা খালি রাখুন।"
             }
             require(fullName.trim().length in 2..80) { "কর্মচারীর নাম সঠিকভাবে লিখুন।" }
             require(phone.trim().length in 6..20) { "সঠিক মোবাইল নম্বর লিখুন।" }
@@ -929,10 +929,12 @@ class MashfiRepository(
             if (!SecurityHasher.verify(cust.passwordSalt, cust.passwordHash, password)) {
                 return Result.failure(IllegalArgumentException("ভুল পাসওয়ার্ড! আবার চেষ্টা করুন।"))
             }
-            if (cust.assignedUid.isNotBlank() && cust.assignedUid != uid) {
+            val isOwner = isOwnerEmailCurrent()
+            if (!isOwner && cust.assignedUid.isNotBlank() && cust.assignedUid != uid) {
                 return Result.failure(IllegalStateException("এই গ্রাহক আইডি অন্য একটি ডিভাইসে যুক্ত রয়েছে। ফোন বদলালে অফিসকে ডিভাইস রিসেট করতে বলুন।"))
             }
-            if (cust.assignedUid != uid) {
+            val effectiveUid = if (isOwner) cust.assignedUid else uid
+            if (!isOwner && cust.assignedUid != uid) {
                 docRef.update(
                     mapOf(
                         "assignedUid" to uid,
@@ -940,7 +942,7 @@ class MashfiRepository(
                     ),
                 ).await()
             }
-            Result.success(cust.copy(customerCode = code, assignedUid = uid))
+            Result.success(cust.copy(customerCode = code, assignedUid = effectiveUid))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -993,13 +995,14 @@ class MashfiRepository(
                     val custRef = db.collection("customers").document(normalizedCustomerCode)
                     val custSnap = custRef.get().await()
                     if (custSnap.exists()) {
-                        custRef.update(
-                            mapOf(
-                                "assignedUid" to uid,
-                                "whatsappNumber" to cleanWa.take(24),
-                                "updatedAt" to FieldValue.serverTimestamp(),
-                            ),
-                        ).await()
+                        val updateFields = mutableMapOf<String, Any>(
+                            "whatsappNumber" to cleanWa.take(24),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                        if (!isOwnerEmailCurrent()) {
+                            updateFields["assignedUid"] = uid
+                        }
+                        custRef.update(updateFields).await()
                     }
                 }
             }
