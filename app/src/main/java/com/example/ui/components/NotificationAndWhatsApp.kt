@@ -65,7 +65,9 @@ const val CUSTOMER_COMPLAINT_RESOLVED_MESSAGE =
 
 fun buildNewComplaintWhatsAppMessage(ticket: ComplaintTicket): String = buildString {
     appendLine("মাশফি অনলাইন — নতুন অভিযোগ!")
-    appendLine("গ্রাহক আইডি: ${ticket.customerId}")
+    if (ticket.customerId.isNotBlank()) {
+        appendLine("গ্রাহক আইডি: ${ticket.customerId}")
+    }
     appendLine("নাম: ${ticket.customerName}")
     appendLine("মোবাইল: ${ticket.phone}")
     if (ticket.whatsappNumber.isNotBlank()) {
@@ -87,7 +89,11 @@ fun buildResolvedComplaintWhatsAppMessage(
     if (resolutionNote.isNotBlank()) {
         append("\nনোট: $resolutionNote")
     }
-    append("\nগ্রাহক আইডি: ${ticket.customerId} • মাশফি অনলাইন")
+    if (ticket.customerId.isNotBlank()) {
+        append("\nগ্রাহক আইডি: ${ticket.customerId} • মাশফি অনলাইন")
+    } else {
+        append("\nমাশফি অনলাইন")
+    }
 }
 
 object NotificationHelper {

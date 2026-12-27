@@ -13,6 +13,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -693,20 +694,34 @@ class MashfiRepository(
 
     fun observeAllComplaints(): Flow<List<ComplaintTicket>> = flow {
         val uid = requireUserId()
-        emitAll(
-            db.collection("complaints").snapshots()
-                .map { snap ->
-                    snap.toObjects(ComplaintTicket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        val privateFlow = db.collection("complaints").snapshots()
+            .map { snap ->
+                snap.toObjects(ComplaintTicket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val fsErr = error.findFirestoreError()
+                if (fsErr == null && error is CancellationException) throw error
+                if (auth.currentUser?.uid == uid) {
+                    handleFirestoreError(fsErr ?: error, OperationType.LIST, "complaints")
                 }
-                .catch { error ->
-                    val fsErr = error.findFirestoreError()
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser?.uid == uid) {
-                        handleFirestoreError(fsErr ?: error, OperationType.LIST, "complaints")
-                    }
-                    throw error
-                },
+                throw error
+            }
+        val publicFlow = db.collection("public_complaints").snapshots()
+            .map { snap ->
+                snap.toObjects(ComplaintTicket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { error ->
+                val fsErr = error.findFirestoreError()
+                if (fsErr == null && error is CancellationException) throw error
+                if (auth.currentUser?.uid == uid) {
+                    handleFirestoreError(fsErr ?: error, OperationType.LIST, "public_complaints")
+                }
+                throw error
+            }
+        emitAll(
+            combine(privateFlow, publicFlow) { privateList, publicList ->
+                (privateList + publicList).sortedByDescending { it.createdAt?.seconds ?: 0L }
+            },
         )
     }
 
@@ -1027,13 +1042,70 @@ class MashfiRepository(
         }
     }
 
+    suspend fun submitPublicComplaint(
+        customerId: String,
+        customerName: String,
+        phone: String,
+        whatsappNumber: String,
+        area: String,
+        category: String,
+        description: String,
+    ): Result<ComplaintTicket> {
+        val id = generateDocId("pcmp")
+        val path = "public_complaints/$id"
+        return try {
+            val cleanId = customerId.trim().take(40)
+            val cleanWa = whatsappNumber.trim()
+            require(customerName.trim().length in 2..80) { "আপনার পূর্ণ নাম লিখুন।" }
+            require(phone.trim().length in 6..20) { "সঠিক মোবাইল নম্বর লিখুন।" }
+            require(cleanWa.filter { it.isDigit() }.length >= 6 && cleanWa.length <= 24) {
+                "অভিযোগ জমা দিতে অবশ্যই আপনার সঠিক হোয়াটসঅ্যাপ নম্বর দিন।"
+            }
+            require(area.trim().length in 2..120) { "এলাকা/ঠিকানা লিখুন।" }
+            require(description.trim().length in 4..500) { "সমস্যার বিবরণ অন্তত ৪ অক্ষরে লিখুন।" }
+
+            val cleanCat = category.trim().ifBlank { "অন্যান্য" }.take(60)
+            val payload = mapOf(
+                "customerId" to cleanId.ifBlank { null },
+                "customerName" to customerName.trim().take(80),
+                "phone" to phone.trim().take(20),
+                "whatsappNumber" to cleanWa.take(24),
+                "area" to area.trim().take(120),
+                "category" to cleanCat,
+                "description" to description.trim().take(500),
+                "status" to ComplaintStatus.PENDING.code,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ).filterValues { it != null }
+            db.collection("public_complaints").document(id).set(payload).await()
+            val ticket = ComplaintTicket(
+                id = id,
+                customerId = cleanId,
+                customerName = customerName.trim().take(80),
+                phone = phone.trim().take(20),
+                whatsappNumber = cleanWa.take(24),
+                area = area.trim().take(120),
+                category = cleanCat,
+                description = description.trim().take(500),
+                status = ComplaintStatus.PENDING.code,
+            )
+            Result.success(ticket)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateComplaintStatus(
         complaintId: String,
         status: ComplaintStatus,
         assignedOperatorId: String,
         resolutionNote: String,
     ): Result<Unit> {
-        val path = "complaints/$complaintId"
+        val collectionName = if (complaintId.startsWith("pcmp_")) "public_complaints" else "complaints"
+        val path = "$collectionName/$complaintId"
         return try {
             requireUserId()
             val updateMap = mapOf(
@@ -1042,7 +1114,7 @@ class MashfiRepository(
                 "resolutionNote" to resolutionNote.trim().take(400),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            db.collection("complaints").document(complaintId).update(updateMap).await()
+            db.collection(collectionName).document(complaintId).update(updateMap).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

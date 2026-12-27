@@ -554,4 +554,90 @@ test("Customer account flow & WhatsApp fields: admin creates, customer binds, hi
   );
 });
 
+test("Public complaints: guest can submit without login, cannot read/tamper; staff can read and resolve", async () => {
+  const created = pastDate(10000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("operators").doc("OP101").set({
+      userId: ADMIN_UID,
+      operatorCode: "OP101",
+      fullName: "রহিম মিয়া",
+      phone: "01712000111",
+      area: "সদর",
+      roleTitle: "টেকনিশিয়ান",
+      passwordSalt: SAMPLE_SALT,
+      passwordHash: SAMPLE_HASH,
+      active: true,
+      assignedUid: OP_UID,
+      createdAt: created,
+      updatedAt: created,
+    });
+    await ctx.firestore().collection("operator_sessions").doc(OP_UID).set({
+      userId: OP_UID,
+      operatorId: "OP101",
+      operatorName: "রহিম মিয়া",
+      active: true,
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const opDb = testEnv.authenticatedContext(OP_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+  // Guest submits valid complaint without login
+  await assertSucceeds(
+    unauthDb.collection("public_complaints").doc("pcmp_001").set({
+      customerId: "MSF-505",
+      customerName: "রফিকুল ইসলাম",
+      phone: "01719001122",
+      whatsappNumber: "01719001122",
+      area: "বটতলা মোড়",
+      category: "ইন্টারনেট নেই",
+      description: "রাউটারে লাল বাতি জ্বলছে",
+      status: "PENDING",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Guest cannot submit directly as RESOLVED
+  await assertFails(
+    unauthDb.collection("public_complaints").doc("pcmp_bad").set({
+      customerName: "রফিকুল ইসলাম",
+      phone: "01719001122",
+      whatsappNumber: "01719001122",
+      area: "বটতলা মোড়",
+      category: "ইন্টারনেট নেই",
+      description: "রাউটারে লাল বাতি জ্বলছে",
+      status: "RESOLVED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Guest or non-staff cannot read/list/update public complaints
+  await assertFails(unauthDb.collection("public_complaints").get());
+  await assertFails(unauthDb.collection("public_complaints").doc("pcmp_001").get());
+  await assertFails(otherDb.collection("public_complaints").get());
+  await assertFails(
+    unauthDb.collection("public_complaints").doc("pcmp_001").update({
+      status: "RESOLVED",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Staff can list and resolve public complaint
+  await assertSucceeds(opDb.collection("public_complaints").get());
+  await assertSucceeds(
+    opDb.collection("public_complaints").doc("pcmp_001").update({
+      status: "RESOLVED",
+      assignedOperatorId: "OP101",
+      resolutionNote: "লাইন ঠিক করা হয়েছে",
+      updatedAt: pastDate(1000),
+    })
+  );
+});
+
+
 

@@ -45,6 +45,7 @@ data class PortalUiState(
     val activeCustomerWhatsapp: String = "",
     val activeCustomerArea: String = "",
     val lastSubmittedComplaint: ComplaintTicket? = null,
+    val lastSubmittedPublicComplaint: ComplaintTicket? = null,
     val newComplaintAlert: ComplaintTicket? = null,
     val operators: List<OperatorAccount> = emptyList(),
     val customers: List<CustomerAccount> = emptyList(),
@@ -92,6 +93,10 @@ class MashfiViewModel(
 
     fun clearLastSubmittedComplaint() {
         _uiState.update { it.copy(lastSubmittedComplaint = null) }
+    }
+
+    fun clearLastPublicComplaint() {
+        _uiState.update { it.copy(lastSubmittedPublicComplaint = null) }
     }
 
     fun syncGoogleUser(user: FirebaseUser?) {
@@ -206,6 +211,46 @@ class MashfiViewModel(
                     it.copy(
                         isBusy = false,
                         errorMessage = friendlyFirestoreMessage(err, "আবেদন জমা দেওয়া যায়নি।"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun submitPublicComplaint(
+        customerId: String,
+        customerName: String,
+        phone: String,
+        whatsappNumber: String,
+        area: String,
+        category: String,
+        description: String,
+        onDone: (ComplaintTicket) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            repository.submitPublicComplaint(
+                customerId = customerId,
+                customerName = customerName,
+                phone = phone,
+                whatsappNumber = whatsappNumber,
+                area = area,
+                category = category,
+                description = description,
+            ).onSuccess { ticket ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        lastSubmittedPublicComplaint = ticket,
+                        statusMessage = "আপনার অভিযোগ সফলভাবে জমা হয়েছে!",
+                    )
+                }
+                onDone(ticket)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = friendlyFirestoreMessage(err, "অভিযোগ জমা দেওয়া যায়নি।"),
                     )
                 }
             }

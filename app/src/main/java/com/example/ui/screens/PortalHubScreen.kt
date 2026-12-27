@@ -67,6 +67,7 @@ fun PortalHubScreen(
     onAuthSuccess: () -> Unit,
     onSignedOut: () -> Unit,
     onSelectRole: (UserPortalRole) -> Unit,
+    onOpenQuickComplaint: () -> Unit = {},
     onOpenWebPortal: () -> Unit,
     onOpenAiAssistant: () -> Unit,
     modifier: Modifier = Modifier,
@@ -125,6 +126,17 @@ fun PortalHubScreen(
         ) {
             if (currentUser == null) {
                 item {
+                    RoleOptionCard(
+                        title = "সরাসরি অভিযোগ করুন (জিমেইল ছাড়াই)",
+                        subtitle = "গ্রাহক হলে Google সাইন-ইন ছাড়াই সাথে সাথে অভিযোগ পাঠান",
+                        icon = Icons.Filled.ReportProblem,
+                        accent = BdRedPrimary,
+                        iconBg = BdRedContainer,
+                        testTag = "portal_quick_complaint_card",
+                        onClick = onOpenQuickComplaint,
+                    )
+                }
+                item {
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -153,10 +165,10 @@ fun PortalHubScreen(
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = when (pendingRole) {
-                                    UserPortalRole.CUSTOMER -> "গ্রাহক পোর্টাল — আপনার ফোনের Gmail দিয়ে শুরু করুন"
-                                    UserPortalRole.OPERATOR -> "অপারেটর পোর্টাল — আপনার ফোনের Gmail দিয়ে শুরু করুন"
+                                    UserPortalRole.CUSTOMER -> "গ্রাহক হিস্ট্রি লগইন (Google)"
+                                    UserPortalRole.OPERATOR -> "অপারেটর লগইন (Google সাইন-ইন)"
                                     UserPortalRole.ADMIN -> "অ্যাডমিন Google সাইন ইন"
-                                    UserPortalRole.NONE -> "নিরাপদ ক্লাউড সাইন ইন"
+                                    UserPortalRole.NONE -> "অ্যাডমিন ও অপারেটর সাইন-ইন"
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
@@ -167,8 +179,10 @@ fun PortalHubScreen(
                                 text = when (pendingRole) {
                                     UserPortalRole.ADMIN ->
                                         "অ্যাডমিন প্যানেলে প্রবেশের জন্য মালিকের ভেরিফায়েড Gmail দিয়ে সাইন ইন করুন।"
+                                    UserPortalRole.OPERATOR ->
+                                        "অফিস অপারেটরদের ক্ষেত্রে আপনার জিমেইল Google Cloud Console > Audience > Test users-এ যুক্ত থাকতে হবে; তারপর অপারেটর আইডি ও পাসওয়ার্ড দিয়ে ঢুকবেন।"
                                     else ->
-                                        "অ্যাডমিনের Gmail লাগবে না — ব্যবহারকারীর ফোনের নিজস্ব যেকোনো Gmail দিয়ে একবার যুক্ত হলেই আপনার গ্রাহক বা অপারেটর আইডি ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।"
+                                        "সাধারণ গ্রাহকের অভিযোগ ও নতুন সংযোগের জন্য জিমেইল লাগবে না। শুধু অ্যাডমিন ও অপারেটর প্যানেলের জন্য অনুমোদিত Gmail দিয়ে সাইন-ইন করুন।"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

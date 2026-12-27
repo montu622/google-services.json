@@ -340,6 +340,20 @@ fun OperatorManagerTab(
                 Text("নতুন অপারেটর আইডি তৈরি করুন")
             }
         }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = BdGreenContainer.copy(alpha = 0.5f)),
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, BdGreenPrimary.copy(alpha = 0.3f)),
+            ) {
+                Text(
+                    text = "টিপস: Google ভেরিফিকেশন ছাড়াই চালাতে চাইলে Google Cloud Console > Audience > Test users-এ অপারেটরদের জিমেইলগুলো (১০০টি পর্যন্ত ফ্রি) যোগ করে দিন।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
 
         if (operators.isEmpty()) {
             item {
@@ -1049,8 +1063,13 @@ fun ComplaintsManagementTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val customerTitle = if (ticket.customerId.isNotBlank()) {
+                                "${ticket.customerName} (${ticket.customerId})"
+                            } else {
+                                "${ticket.customerName} (সরাসরি অভিযোগ)"
+                            }
                             Text(
-                                text = "${ticket.customerName} (${ticket.customerId})",
+                                text = customerTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f),
@@ -1164,7 +1183,15 @@ fun ComplaintsManagementTab(
 
         AlertDialog(
             onDismissRequest = { editTicket = null },
-            title = { Text("অভিযোগ আপডেট (${ticket.customerId})") },
+            title = {
+                Text(
+                    if (ticket.customerId.isNotBlank()) {
+                        "অভিযোগ আপডেট (${ticket.customerId})"
+                    } else {
+                        "অভিযোগ আপডেট (${ticket.customerName})"
+                    },
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier

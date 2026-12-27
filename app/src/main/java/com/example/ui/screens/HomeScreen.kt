@@ -215,7 +215,7 @@ fun HomeScreen(
                         )
                         QuickPortalTile(
                             title = "অভিযোগ করুন",
-                            subtitle = "গ্রাহক আইডি দিয়ে লগইন",
+                            subtitle = "জিমেইল ছাড়াই সরাসরি অভিযোগ",
                             icon = Icons.Filled.ReportProblem,
                             containerColor = BdRedPrimary,
                             contentColor = Color.White,

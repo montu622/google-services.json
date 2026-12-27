@@ -76,6 +76,7 @@ import com.example.ui.screens.MashfiAiAssistantScreen
 import com.example.ui.screens.NewConnectionScreen
 import com.example.ui.screens.OperatorPanelScreen
 import com.example.ui.screens.PortalHubScreen
+import com.example.ui.screens.QuickComplaintScreen
 import com.example.ui.screens.WebPortalScreen
 import com.example.ui.theme.BdGreenContainer
 import com.example.ui.theme.BdGreenPrimary
@@ -127,6 +128,7 @@ fun MashfiOnlineApp() {
     var lastBackPressAt by remember { mutableLongStateOf(0L) }
     var preselectedPackage by remember { mutableStateOf<InternetPackage?>(null) }
     var showAiAssistant by remember { mutableStateOf(false) }
+    var showQuickComplaint by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val viewModel: MashfiViewModel = viewModel(
@@ -152,6 +154,8 @@ fun MashfiOnlineApp() {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val navigateToTab: (AppTab) -> Unit = { target ->
+        showAiAssistant = false
+        showQuickComplaint = false
         if (target != selectedTab) {
             if (tabBackStack.size >= 10) {
                 tabBackStack.removeAt(0)
@@ -166,6 +170,7 @@ fun MashfiOnlineApp() {
     val navigateBackStep: () -> Unit = {
         when {
             showAiAssistant -> showAiAssistant = false
+            showQuickComplaint -> showQuickComplaint = false
             selectedTab == AppTab.PORTAL && uiState.activeRole != UserPortalRole.NONE && currentUser != null -> {
                 viewModel.logoutPortalRole()
             }
@@ -231,7 +236,7 @@ fun MashfiOnlineApp() {
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             floatingActionButton = {
-                if (!showAiAssistant && selectedTab == AppTab.HOME) {
+                if (!showAiAssistant && !showQuickComplaint && selectedTab == AppTab.HOME) {
                     FloatingActionButton(
                         onClick = { showAiAssistant = true },
                         containerColor = BdRedPrimary,
@@ -246,7 +251,7 @@ fun MashfiOnlineApp() {
                 }
             },
             bottomBar = {
-                if (!isExpanded && !showAiAssistant) {
+                if (!isExpanded && !showAiAssistant && !showQuickComplaint) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 4.dp,
@@ -281,7 +286,7 @@ fun MashfiOnlineApp() {
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (isExpanded && !showAiAssistant) {
+                if (isExpanded && !showAiAssistant && !showQuickComplaint) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
                     ) {
@@ -312,6 +317,30 @@ fun MashfiOnlineApp() {
                         MashfiAiAssistantScreen(
                             onBack = { showAiAssistant = false },
                         )
+                    } else if (showQuickComplaint) {
+                        QuickComplaintScreen(
+                            isBusy = uiState.isBusy,
+                            errorMessage = uiState.errorMessage,
+                            lastSubmittedComplaint = uiState.lastSubmittedPublicComplaint,
+                            onBack = { showQuickComplaint = false },
+                            onSubmitPublicComplaint = { cid, name, phone, wa, area, cat, desc, done ->
+                                viewModel.submitPublicComplaint(
+                                    customerId = cid,
+                                    customerName = name,
+                                    phone = phone,
+                                    whatsappNumber = wa,
+                                    area = area,
+                                    category = cat,
+                                    description = desc,
+                                ) { done() }
+                            },
+                            onDismissConfirmation = { viewModel.clearLastPublicComplaint() },
+                            onOpenCustomerHistoryPortal = {
+                                showQuickComplaint = false
+                                viewModel.selectRolePortal(UserPortalRole.CUSTOMER)
+                                navigateToTab(AppTab.PORTAL)
+                            },
+                        )
                     } else {
                         when (selectedTab) {
                             AppTab.HOME -> HomeScreen(
@@ -321,12 +350,18 @@ fun MashfiOnlineApp() {
                                     navigateToTab(AppTab.APPLY)
                                 },
                                 onOpenRolePortal = { role ->
-                                    if (role == UserPortalRole.ADMIN) {
-                                        viewModel.selectRolePortal(UserPortalRole.ADMIN)
-                                        navigateToTab(AppTab.ADMIN)
-                                    } else {
-                                        viewModel.selectRolePortal(role)
-                                        navigateToTab(AppTab.PORTAL)
+                                    when {
+                                        role == UserPortalRole.ADMIN -> {
+                                            viewModel.selectRolePortal(UserPortalRole.ADMIN)
+                                            navigateToTab(AppTab.ADMIN)
+                                        }
+                                        role == UserPortalRole.CUSTOMER && currentUser == null -> {
+                                            showQuickComplaint = true
+                                        }
+                                        else -> {
+                                            viewModel.selectRolePortal(role)
+                                            navigateToTab(AppTab.PORTAL)
+                                        }
                                     }
                                 },
                             )
@@ -369,6 +404,7 @@ fun MashfiOnlineApp() {
                                             viewModel.logoutPortalRole()
                                         },
                                         onSelectRole = { role -> viewModel.selectRolePortal(role) },
+                                        onOpenQuickComplaint = { showQuickComplaint = true },
                                         onOpenWebPortal = { navigateToTab(AppTab.WEB) },
                                         onOpenAiAssistant = { showAiAssistant = true },
                                     )
@@ -492,6 +528,7 @@ fun MashfiOnlineApp() {
                                             viewModel.selectRolePortal(role)
                                             if (role != UserPortalRole.ADMIN) navigateToTab(AppTab.PORTAL)
                                         },
+                                        onOpenQuickComplaint = { showQuickComplaint = true },
                                         onOpenWebPortal = { navigateToTab(AppTab.WEB) },
                                         onOpenAiAssistant = { showAiAssistant = true },
                                     )

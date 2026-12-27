@@ -181,6 +181,21 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidPublicComplaint(data) {
+      return (!('customerId' in data) || (data.customerId is string && data.customerId.size() <= 40)) &&
+             data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80 &&
+             data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 &&
+             data.whatsappNumber is string && data.whatsappNumber.size() >= 6 && data.whatsappNumber.size() <= 24 &&
+             data.area is string && data.area.size() >= 2 && data.area.size() <= 120 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.description is string && data.description.size() >= 4 && data.description.size() <= 500 &&
+             data.status in ['PENDING', 'IN_PROGRESS', 'RESOLVED'] &&
+             (!('assignedOperatorId' in data) || (data.assignedOperatorId is string && data.assignedOperatorId.size() <= 24)) &&
+             (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 400)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- Collection Rules ---
 
     // 1. Admins Registry
@@ -357,6 +372,25 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['assignedUid', 'whatsappNumber', 'updatedAt']))
                        );
       allow delete: if isAdmin() && isValidId(customerId);
+    }
+
+    // 9. Public Complaints Intake (write-only intake without login; reads & resolution strictly admin/staff)
+    match /public_complaints/{complaintId} {
+      allow get: if isStaff() && isValidId(complaintId);
+      allow list: if isStaff();
+      allow create: if isValidId(complaintId) &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['customerName', 'phone', 'whatsappNumber', 'area', 'category', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['customerId', 'customerName', 'phone', 'whatsappNumber', 'area', 'category', 'description', 'status', 'assignedOperatorId', 'resolutionNote', 'createdAt', 'updatedAt']) &&
+                       isValidPublicComplaint(incoming());
+      allow update: if isStaff() && isValidId(complaintId) && isValidPublicComplaint(incoming()) &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().status != 'RESOLVED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedOperatorId', 'resolutionNote', 'updatedAt']))
+                       ) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedOperatorId', 'resolutionNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(complaintId);
     }
   }
 }

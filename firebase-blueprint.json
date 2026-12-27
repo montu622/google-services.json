@@ -143,6 +143,26 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
       "required": ["fullName", "phone", "area", "address", "packageSpeed", "packagePrice", "status", "createdAt", "updatedAt"]
+    },
+    "PublicComplaint": {
+      "title": "PublicComplaint",
+      "description": "Public customer complaint submission (write-only intake without login; read/resolved strictly by staff).",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "description": "Optional customer ISP ID." },
+        "customerName": { "type": "string", "description": "Customer full name." },
+        "phone": { "type": "string", "description": "Customer mobile number." },
+        "whatsappNumber": { "type": "string", "description": "Customer WhatsApp number for updates." },
+        "area": { "type": "string", "description": "Customer area or address." },
+        "category": { "type": "string", "description": "Complaint category." },
+        "description": { "type": "string", "description": "Complaint details." },
+        "status": { "type": "string", "enum": ["PENDING", "IN_PROGRESS", "RESOLVED"], "description": "Ticket status." },
+        "assignedOperatorId": { "type": "string", "description": "Assigned operator code." },
+        "resolutionNote": { "type": "string", "description": "Resolution remark from staff or admin." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["customerName", "phone", "whatsappNumber", "area", "category", "description", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -177,6 +197,10 @@
     "/customers/{customerId}": {
       "schema": { "$ref": "#/entities/Customer" },
       "description": "Admin-managed customer accounts for authenticated complaint submission."
+    },
+    "/public_complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/PublicComplaint" },
+      "description": "Publicly submittable customer complaints (write-only intake without Google login)."
     }
   }
 }
